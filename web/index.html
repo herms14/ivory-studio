@@ -1,0 +1,686 @@
+<!doctype html><meta charset="utf-8" /><meta
+  name="viewport"
+  content="width=device-width, initial-scale=1"
+/><title>Ivory Studio</title>
+<style>
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    background: #f5f2e9;
+    color: #153f39;
+    font: 16px sans-serif;
+  }
+  main {
+    max-width: 1250px;
+    margin: auto;
+    padding: 14px 3%;
+  }
+  header,
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    flex-wrap: wrap;
+  }
+  header {
+    justify-content: space-between;
+    margin-bottom: 15px;
+  }
+  h1 {
+    font:
+      bold 26px Georgia,
+      serif;
+    margin: 0;
+  }
+  button,
+  select,
+  input,
+  textarea {
+    font: inherit;
+    color: inherit;
+    border: 1px solid #d4d9cd;
+    border-radius: 12px;
+    background: white;
+    padding: 11px;
+    min-height: 45px;
+    max-width: 100%;
+  }
+  button {
+    font-weight: bold;
+    touch-action: manipulation;
+  }
+  button:active {
+    transform: scale(0.95);
+  }
+  .green {
+    background: #17594e;
+    color: white;
+    border: 0;
+  }
+  .gold {
+    background: #ffcd80;
+    color: #372b1d;
+    border: 0;
+  }
+  #midi {
+    font-size: 14px;
+  }
+  section {
+    background: #133f39;
+    color: #fdfaf0;
+    padding: 19px 22px;
+    border-radius: 22px;
+    margin: 14px 0;
+  }
+  small {
+    font-size: 12px;
+    letter-spacing: 2px;
+    font-weight: bold;
+    color: #a2d8c3;
+  }
+  #goal {
+    font: 42px Georgia;
+    margin: 6px 0;
+    color: #ffd38e;
+  }
+  #feedback {
+    line-height: 1.45;
+    flex: 1;
+    min-width: 190px;
+  }
+  #strip {
+    display: flex;
+    gap: 7px;
+    overflow: auto;
+    margin-top: 12px;
+  }
+  #strip button {
+    background: #28534d;
+    color: white;
+    border: 0;
+    min-width: 59px;
+    white-space: nowrap;
+  }
+  #strip .now {
+    background: #ffcd80;
+    color: #183f36;
+  }
+  #strip .done {
+    color: #a0dec9;
+  }
+  #keys {
+    display: flex;
+    position: relative;
+    height: clamp(110px, 21vh, 215px);
+    margin: 15px 0;
+    touch-action: none;
+    user-select: none;
+  }
+  #keys button {
+    padding: 0;
+    flex: 1;
+    border-radius: 0 0 9px 9px;
+    border-bottom: 6px solid #cccabe;
+    display: flex;
+    align-items: end;
+    justify-content: center;
+    padding-bottom: 10px;
+    font-size: 13px;
+  }
+  #keys .black {
+    background: #162c2a;
+    position: absolute;
+    height: 59%;
+    width: 4.4%;
+    border: 0;
+    z-index: 2;
+  }
+  #keys .target {
+    background: #ffc771;
+    color: #133f39;
+  }
+  #keys .flash {
+    background: #70daa9;
+  }
+  progress {
+    accent-color: #e9a949;
+    width: 100%;
+    height: 8px;
+  }
+  #sheet {
+    overflow: auto;
+    max-height: 49vh;
+    background: white;
+    border-radius: 14px;
+    position: relative;
+  }
+  canvas {
+    width: 100%;
+    display: block;
+  }
+  textarea {
+    width: 100%;
+    height: 110px;
+  }
+  p {
+    line-height: 1.45;
+  }
+  summary {
+    padding: 14px 0;
+    font-weight: bold;
+  }
+  #pdf {
+    margin-top: 12px;
+  }
+  #pdf .row {
+    margin-bottom: 8px;
+  }
+  #bpm {
+    width: 86px;
+  }
+  #count {
+    margin-left: auto;
+  }
+  label {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  input[type="checkbox"] {
+    width: 22px;
+  }
+  dialog {
+    border: none;
+    border-radius: 18px;
+    max-width: 90%;
+    color: inherit;
+  }
+  dialog::backdrop {
+    background: #122e2bd9;
+  }
+  button,
+  select,
+  summary {
+    cursor: pointer;
+  }
+  button:hover {
+    box-shadow: 0 0 0 2px #e1a14d;
+  }
+  main {
+    padding-top: 3vh;
+  }
+  header {
+    margin-bottom: 24px;
+  }
+  #sheet {
+    max-height: 32vh;
+  }
+  body {
+    font-family:
+      Segoe UI,
+      sans-serif;
+  }
+  #marks {
+    position: absolute;
+    left: 0;
+    top: 0;
+    pointer-events: none;
+  }
+  #marks i {
+    position: absolute;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    background: #ffbd1780;
+    border: 2px solid #de7600;
+    box-shadow: 0 0 0 3px #ffc4525c;
+  }
+  #marks i.held {
+    background: #0ec89866;
+    border-color: #087e68;
+    box-shadow: none;
+  }
+  #sheet {
+    max-height: 39vh;
+    overflow-anchor: none;
+  }
+  #notice {
+    font-size: 14px;
+    margin: 6px 0;
+  }
+  #sax {
+    background: white;
+    border-radius: 18px;
+    padding: 12px 18px;
+    margin-top: 14px;
+  }
+  #sax h2 {
+    font: bold 23px Georgia;
+    margin: 5px 0;
+  }
+  #saxPitch {
+    background: #ffcd80;
+    padding: 7px 12px;
+    border-radius: 9px;
+    font-size: 22px;
+  }
+  #saxInfo {
+    margin: 8px 0;
+    font-size: 14px;
+  }
+  #staff {
+    max-height: 37vh;
+    overflow: auto;
+    color: #132722;
+  }
+  #staff .abcjs-note {
+    cursor: pointer;
+  }
+  #staff .current,
+  #staff .current path {
+    color: #b44700;
+    fill: #b44700;
+    filter: drop-shadow(0 0 3px #ffc562);
+  }
+  #staff svg {
+    display: block;
+    break-inside: avoid;
+  }
+  @media print {
+    body,
+    #sax {
+      background: white;
+      color: black;
+    }
+    main {
+      padding: 0;
+    }
+    main > *:not(#sax),
+    #sax .row > *:not(h2) {
+      display: none !important;
+    }
+    #staff {
+      max-height: none;
+      overflow: visible;
+    }
+    #staff .current,
+    #staff .current path {
+      filter: none;
+      fill: black;
+      color: black;
+    }
+    #staff > div {
+      break-inside: avoid;
+    }
+    #sax {
+      padding: 0;
+    }
+  }
+  #band,
+  .mixer,
+  .mixer > div {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  #band {
+    margin-top: 14px;
+    padding: 8px 16px;
+    border: 1px solid #c9d8cc;
+    background: #e5eee6;
+    border-radius: 16px;
+  }
+  #band input {
+    accent-color: #17594e;
+    cursor: pointer;
+    min-height: 30px;
+  }
+  #band input[type="range"] {
+    width: 96px;
+    padding: 0;
+  }
+  #band small {
+    color: #924415;
+    letter-spacing: 0;
+  }
+  #band label {
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .mixer {
+    flex: 1;
+    justify-content: space-evenly;
+    gap: 6px;
+  }
+  .mixer > div {
+    gap: 5px;
+  }
+  #band[hidden] {
+    display: none;
+  }
+  #localCoach {
+    background: #e3eee6;
+    padding: 0 16px;
+    border-radius: 14px;
+    margin: 12px 0;
+  }
+  #localCoach[open] {
+    padding-bottom: 15px;
+  }
+  #localState {
+    font-size: 13px;
+    color: #426457;
+    margin-left: 10px;
+  }
+  #actions {
+    border: 0;
+    padding: 0;
+  }
+  #actions form {
+    margin: 12px 0;
+  }
+  #askText {
+    flex: 1;
+    min-width: 180px;
+  }
+  #coachReply {
+    white-space: pre-wrap;
+    line-height: 1.55;
+  }
+  #localCoach p {
+    font-size: 13px;
+  }
+  #preview {
+    max-width: 100%;
+    max-height: 180px;
+  }
+  #duetPanel {
+    margin-top: 12px;
+    padding: 0 16px;
+    background: #fff8e8;
+    border-radius: 14px;
+  }
+  #duetNote {
+    padding-bottom: 12px;
+  }
+  #violinLine {
+    max-width: 100%;
+  }
+</style>
+<main>
+  <header>
+    <h1>❚❙❚ &nbsp;Ivory Studio</h1>
+    <button id="midi" onclick="Bridge.scan()">Connect USB MIDI</button>
+  </header>
+  <div class="row">
+    <select id="piece" onchange="loadPiece()" aria-label="Lesson">
+      <option>Five fingers</option>
+      <option>C major scale</option>
+      <option>Ode to Joy</option>
+      <option>Broken chords</option>
+      <option>Two hands</option>
+      <option hidden>My PDF</option>
+      <option hidden>MusicXML</option>
+      <option>Violin duet demo</option></select
+    ><button class="green" onclick="choose()">＋ Import PDF</button
+    ><button onclick="xmlPick()">MusicXML</button
+    ><button onclick="rhythmDemo()">Rhythm demo</button
+    ><button onclick="edit()">Edit notes</button
+    ><button id="saxBtn" class="green" onclick="toggleSax()">♫ Alto sax</button
+    ><span id="count"></span>
+  </div>
+  <details id="localCoach">
+    <summary>Local coach <span id="localState">· on this PC</span></summary>
+    <fieldset id="actions">
+      <div class="row">
+        <button onclick="askCoach('review')">Check PDF passage</button
+        ><button onclick="askCoach('practice')">Practice tips</button
+        ><button onclick="askCoach('arrange')">Arrangement ideas</button>
+      </div>
+      <form class="row" onsubmit="event.preventDefault();askCoach('ask')">
+        <input
+          placeholder="Ask about these notes or your technique"
+          id="askText"
+          maxlength="550"
+          aria-label="Music question"
+        /><button class="green">Ask coach</button>
+      </form>
+    </fieldset>
+    <img hidden id="preview" alt="Passage reviewed by the local model" />
+    <div role="status" id="coachReply"></div>
+    <p>
+      Suggestions can be wrong. Check the printed score before making changes.
+      Only Check PDF passage sends a score image to the PC.
+    </p>
+    <div id="pairTools" hidden>
+      <button onclick="pairTablet()">Pair tablet</button>
+      <button onclick="pairTablet(true)">Disconnect tablet</button>
+      <b id="pairText"></b>
+    </div>
+  </details>
+  <div id="pdf" hidden>
+    <div class="row">
+      <button onclick="turn(-1)">‹</button><span id="pageNo"></span
+      ><button onclick="turn(1)">›</button
+      ><button onclick="recognize()">Read full score</button
+      ><button onclick="zoom()">Zoom</button
+      ><label
+        ><input
+          id="follow"
+          type="checkbox"
+          checked
+          onchange="followNow()"
+        />Follow score</label
+      >
+    </div>
+    <div id="sheet">
+      <canvas id="score"></canvas>
+      <div id="marks"></div>
+    </div>
+    <p id="notice">
+      Experimental reading • Check the notes and rhythm before practicing.
+    </p>
+  </div>
+  <article hidden id="sax">
+    <div class="row">
+      <h2>E♭ Alto Saxophone</h2>
+      <strong id="saxPitch"></strong
+      ><select
+        id="line"
+        aria-label="Melody source"
+        onchange="buildSax()"
+      ></select>
+      <select id="oct" aria-label="Saxophone octave" onchange="buildSax()">
+        <option value="auto">Fit range</option>
+        <option value="0">Original octave</option>
+        <option value="-12">Octave down</option>
+        <option value="12">Octave up</option>
+      </select>
+      <label><input type="checkbox" id="solo" />Melody only</label
+      ><button onclick="window.print()">Print / PDF</button>
+    </div>
+    <div id="saxInfo"></div>
+    <div id="staff"></div>
+  </article>
+  <details id="duetPanel">
+    <summary>Violin duet · You play piano</summary>
+    <div class="row">
+      <select id="violinLine" aria-label="Written violin part"></select
+      ><label
+        >Violin BPM
+        <input
+          id="violinBpm"
+          style="width: 88px"
+          type="number"
+          min="30"
+          max="200"
+          step="1"
+          value="72"
+          oninput="setViolinTempo()"
+          onchange="commitViolinTempo()" /></label
+      ><label
+        ><input
+          id="matchPiano"
+          type="checkbox"
+          checked
+          onchange="syncViolinTempo()"
+        />Match piano</label
+      ><label
+        >Violin volume
+        <input
+          type="range"
+          id="violinVol"
+          value="72"
+          oninput="if(duet)duet.bus.gain.setTargetAtTime(value/100,ctx.currentTime,.02)" /></label
+      ><button class="green" id="duetPlay" onclick="playDuet()">
+        ▶ Play violin
+      </button>
+    </div>
+    <p id="duetNote"></p>
+  </details>
+  <div id="band">
+    <b>Accompaniment</b>
+    <div class="mixer">
+      <div>
+        <label><input type="checkbox" id="piano" checked />Piano</label
+        ><input
+          type="range"
+          id="pianoVol"
+          min="0"
+          max="100"
+          value="85"
+          aria-label="Piano volume"
+        />
+      </div>
+      <div>
+        <label><input type="checkbox" id="strings" />Strings · backing</label
+        ><input
+          type="range"
+          id="stringsVol"
+          min="0"
+          max="100"
+          value="50"
+          aria-label="Strings volume"
+        />
+      </div>
+      <div>
+        <label><input type="checkbox" id="drums" />Drums</label
+        ><input
+          type="range"
+          id="drumsVol"
+          min="0"
+          max="100"
+          value="45"
+          aria-label="Drums volume"
+        />
+      </div>
+    </div>
+    <small id="bandStatus"></small>
+  </div>
+  <section>
+    <div class="row">
+      <div style="min-width: 30%">
+        <small id="caption">PLAY NEXT</small>
+        <div id="goal"></div>
+      </div>
+      <div id="feedback"></div>
+      <button class="gold" id="play" onclick="demo()">▶ Listen</button>
+    </div>
+    <div id="theory" style="margin: 12px 0; color: #ffd38e"></div>
+    <progress id="bar"></progress>
+    <div id="strip"></div>
+  </section>
+  <div class="row">
+    <button onclick="reset()">↺ Restart</button
+    ><button onclick="hint()">Hear note</button
+    ><label
+      ><input
+        id="bpm"
+        oninput="syncViolinTempo()"
+        type="number"
+        min="30"
+        max="200"
+        value="72"
+      />
+      BPM</label
+    ><label><input type="checkbox" id="loop" />Repeat</label
+    ><button onclick="range()">Practice section</button
+    ><button id="drill" hidden onclick="drill()">Review mistakes</button
+    ><span id="result"></span>
+  </div>
+  <details id="timing" ontoggle="if(this.open)inspectBars()">
+    <summary id="timingTitle">Check bar timing</summary>
+    <label
+      ><input
+        type="checkbox"
+        id="autoTiming"
+        checked
+        onchange="toggleTiming()"
+      />Correct overlong bars</label
+    >
+    <p>
+      Select a bar to hear its ending. Turning off corrections restores the
+      original timing.
+    </p>
+    <button onclick="lo=0;end=seq.length;reset()">All bars</button>
+    <div
+      id="bars"
+      style="max-height: 32vh; overflow: auto; display: grid; gap: 5px"
+    ></div>
+  </details>
+  <div id="keys"></div>
+  <div style="text-align: center">
+    Play C4–C5 with <b>A S D F G H J K</b> &nbsp; · &nbsp; Black keys
+    <b>W E T Y U</b> &nbsp; · &nbsp; Shift for lower octave
+  </div>
+  <details>
+    <summary>Practice guide &amp; PDF tips</summary>
+    <p>
+      Turn on Strings or Drums and press Listen. Switch off Piano for backing
+      only. Strings hold lower supporting chords and leave room for the selected
+      melody. Choose a melody line under Alto sax before pressing Listen.
+      Strings may rest during dense passages, and drums follow the detected
+      meter (4/4 by default). Melody only changes the piano track. Restart
+      playback after changing tempo.
+    </p>
+    <p>
+      Connect the piano’s USB TO HOST port with a data cable or USB cable. Tap
+      the MIDI button to reconnect. Use your piano speakers for live playing.
+      Gold keys show the target. C4 is middle C. Play every note of a chord
+      before moving on. Tap a note in the row to start there.
+    </p>
+    <p>
+      A quarter note is one beat here. A dot adds half the original duration.
+      Ties hold one pitch without striking again. The number beside each step
+      shows the wait until the next attack. Gold keys mark new attacks. Listen
+      follows the rhythm. Practice checks pitches at your own pace. PDFs are
+      read locally by Audiveris. Recognition may miss symbols. For best accuracy
+      use MusicXML. Playback follows written order without unfolding repeats.
+    </p>
+  </details>
+  <dialog id="editor">
+    <h2>Edit this passage</h2>
+    <p>
+      Separate notes with spaces. Use + for chords, : for beat length, and R for
+      rests. Example: C4 D#4:0.5 Eb4:0.5 G3+C4:2 R
+    </p>
+    <label
+      ><input type="checkbox" id="capture" />Append notes from USB MIDI</label
+    ><textarea id="field"></textarea>
+    <p id="error"></p>
+    <button class="green" onclick="save()">Save passage</button>
+    <button onclick="$('editor').close()">Cancel</button>
+  </dialog>
+</main>
+<script src="browser.js"></script>
+<script src="abcjs-basic-min.js"></script>
+<script src="sax.js"></script>
+<script src="follow.js"></script>
+<script src="coach.js"></script>
+<script src="duet.js"></script>
+<script src="band.js"></script>
+<script src="timing.js"></script>
+<script src="music.js"></script>
+<script src="main.js"></script>
