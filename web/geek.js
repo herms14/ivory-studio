@@ -31,13 +31,17 @@ const PC_NAMES = [
 ];
 {
   // Count every sound the browser starts and how many are still sounding.
-  let start = AudioScheduledSourceNode.prototype.start;
-  AudioScheduledSourceNode.prototype.start = function (...args) {
-    geek.started++;
-    geek.voices++;
-    this.addEventListener("ended", () => geek.voices--, { once: true });
-    return start.apply(this, args);
-  };
+  // AudioBufferSourceNode (piano samples, drums, guitar) has its own start, so patch both.
+  for (let type of [AudioScheduledSourceNode, AudioBufferSourceNode]) {
+    if (!Object.hasOwn(type.prototype, "start")) continue;
+    let start = type.prototype.start;
+    type.prototype.start = function (...args) {
+      geek.started++;
+      geek.voices++;
+      this.addEventListener("ended", () => geek.voices--, { once: true });
+      return start.apply(this, args);
+    };
+  }
 }
 function geekMidi(data) {
   if ((data[0] & 240) !== 144 || !data[2]) return;

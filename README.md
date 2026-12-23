@@ -16,6 +16,34 @@ Open [Ivory Studio on this PC](http://127.0.0.1:18765/) in Chrome or Edge. Keep 
 
 The basic app uses the Python standard library and bundled browser libraries. It needs no npm install, GPU, API key, or subscription. For PDF reading, the local AI coach, and tablet setup, follow the **[local installation guide](docs/INSTALL.md)**.
 
+## Screenshots
+
+The score in these screenshots is a two-verse *Amazing Grace* arrangement made for this demo (the tune is in the public domain). Audiveris read it from PDF in about 13 seconds.
+
+**Practice view.** Gold marks on the score and keyboard show the next notes. The step strip shows rhythm, and the mixer sits above the controls.
+
+![Practice view with the score, accompaniment mixer, step strip and keyboard](docs/screenshots/overview.png)
+
+**Full screen with a two-page spread** (iPad landscape). Listen and Duet count down 5 seconds and then show only the music. The highlight follows the playback and turns pages.
+
+| Countdown | Playing |
+| --- | --- |
+| ![Five-second countdown over the two-page spread](docs/screenshots/countdown.png) | ![Two pages in full screen with the current notes highlighted](docs/screenshots/fullscreen.png) |
+
+**Accompaniment and band entrance.** Drums, bass and guitar play a Romantic ballad groove with fingerpicked guitar. The band waits until bar 17 so the first verse is a piano solo. It can also wait for a pedal or key cue.
+
+![Accompaniment mixer with groove, fills, guitar style and band entrance at bar 17](docs/screenshots/band.png)
+
+**Library.** Scores that have been read open again without being read a second time.
+
+![Library dialog listing a saved score with its steps ready](docs/screenshots/library.png)
+
+**Geek mode.** Live telemetry. On the left, Audiveris is reading the PDF, with the page, stage and log tail. On the right, playback shows GPU load, the local model, active audio voices and the chords the band follows.
+
+| Reading a PDF | During playback |
+| --- | --- |
+| ![Geek mode while Audiveris reads the score](docs/screenshots/geek-reading.png) | ![Geek mode during playback with audio voices and detected chords](docs/screenshots/geek-playing.png) |
+
 ## Try a lesson
 
 1. Select **Five fingers** and click **Listen**. Play C4 through G4 and back using **A S D F G F D S A**, or connect your digital piano and click **Connect USB MIDI**.
