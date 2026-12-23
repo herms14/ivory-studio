@@ -360,6 +360,48 @@
   #band[hidden] {
     display: none;
   }
+  #countdown {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    width: 220px;
+    height: 220px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: #133f39e0;
+    color: #ffd38e;
+    font:
+      700 120px/1 Georgia,
+      serif;
+    z-index: 30;
+    pointer-events: none;
+    box-shadow: 0 10px 40px #0006;
+  }
+  #countdown[hidden] {
+    display: none;
+  }
+  body:not(.playing) #focusStop {
+    display: none;
+  }
+  .mixer.entry {
+    flex-basis: 100%;
+    justify-content: flex-start;
+    gap: 16px;
+    border-top: 1px solid #c9d8cc;
+    padding-top: 6px;
+  }
+  #enterBar {
+    width: 64px;
+  }
+  #cueState {
+    flex-basis: 100%;
+    font-weight: 600;
+  }
+  #focusCue {
+    font-size: 13px;
+    max-width: 220px;
+  }
   #localCoach {
     background: #e3eee6;
     padding: 0 16px;
@@ -408,11 +450,237 @@
   #violinLine {
     max-width: 100%;
   }
+  #band select {
+    min-height: 36px;
+    padding: 5px 9px;
+  }
+  #pages {
+    display: flex;
+    gap: 4px;
+    justify-content: center;
+    align-items: flex-start;
+    width: 100%;
+  }
+  #pages canvas {
+    flex: 0 1 100%;
+    min-width: 0;
+  }
+  #pages.two canvas {
+    flex-basis: 50%;
+  }
+  #pages canvas[hidden] {
+    display: none;
+  }
+  #pages.zoomed {
+    width: 180%;
+  }
+  #sheet:has(#pages.two) {
+    max-height: 62vh;
+  }
+  #focusBar {
+    display: none;
+  }
+  body.focus {
+    overflow: hidden;
+    background: white;
+  }
+  body.focus main > *:not(#pdf),
+  body.focus #pdf > *:not(#sheet) {
+    display: none !important;
+  }
+  body.focus main {
+    padding: 0;
+    max-width: none;
+  }
+  body.focus #sheet {
+    position: fixed;
+    inset: 0;
+    max-height: none !important;
+    border-radius: 0;
+    overflow: hidden;
+    z-index: 10;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+      env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  body.focus #pages {
+    width: 100% !important;
+    height: 100%;
+    align-items: center;
+  }
+  body.focus #pages canvas {
+    flex: none;
+  }
+  body.focus #focusBar {
+    display: flex;
+    position: fixed;
+    left: 50%;
+    bottom: 22px;
+    transform: translate(-50%, 160%);
+    opacity: 0;
+    transition: 0.25s;
+    gap: 10px;
+    align-items: center;
+    background: #133f39f0;
+    color: white;
+    padding: 8px 12px;
+    border-radius: 18px;
+    z-index: 12;
+    box-shadow: 0 6px 24px #0005;
+  }
+  #geek {
+    position: fixed;
+    top: 12px;
+    right: 12px;
+    width: min(380px, calc(100vw - 24px));
+    max-height: calc(100vh - 24px);
+    overflow: auto;
+    z-index: 40;
+    background: #07130fee;
+    color: #8dffc0;
+    font:
+      12px/1.45 ui-monospace,
+      Consolas,
+      monospace;
+    border: 1px solid #1f6b4e;
+    border-radius: 12px;
+    box-shadow: 0 8px 30px #0008;
+    backdrop-filter: blur(4px);
+  }
+  #geek .geekTop {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 7px 10px;
+    border-bottom: 1px solid #1f6b4e;
+    color: #3dffa0;
+    letter-spacing: 0.08em;
+  }
+  #geek .geekTop button {
+    background: none;
+    border: 0;
+    color: #8dffc0;
+    font-size: 18px;
+    padding: 0 4px;
+    cursor: pointer;
+  }
+  #geekBody {
+    padding: 4px 10px 10px;
+  }
+  #geek h4 {
+    margin: 9px 0 3px;
+    color: #ffcd80;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  #geek div > div {
+    display: flex;
+    gap: 8px;
+  }
+  #geek div > div b {
+    flex: 0 0 105px;
+    color: #58c992;
+    font-weight: 400;
+  }
+  #geek div > div span {
+    flex: 1;
+    word-break: break-word;
+  }
+  #geek pre {
+    margin: 4px 0;
+    padding: 6px;
+    background: #000a;
+    color: #6fe3a6;
+    font-size: 10.5px;
+    white-space: pre-wrap;
+    max-height: 120px;
+    overflow: hidden;
+    border-radius: 6px;
+  }
+  #geek .live {
+    color: #3dffa0;
+    font-style: normal;
+    animation: blink 1s steps(2) infinite;
+  }
+  #geek .ok {
+    color: #3dffa0;
+    font-style: normal;
+  }
+  #geek .bad {
+    color: #ff7d7d;
+    font-style: normal;
+  }
+  #geek .hot {
+    color: #fff;
+    font-weight: 700;
+  }
+  @keyframes blink {
+    50% {
+      opacity: 0.35;
+    }
+  }
+  body.focus #focusBar.show {
+    transform: translate(-50%, 0);
+    opacity: 1;
+  }
+  #focusBar button {
+    background: #28534d;
+    color: white;
+    border: 0;
+  }
+  #focusBar label {
+    white-space: nowrap;
+  }
+  #focusPage {
+    min-width: 70px;
+    text-align: center;
+  }
+  #libraryList {
+    display: grid;
+    gap: 8px;
+    margin: 12px 0;
+    max-height: 60vh;
+    overflow: auto;
+  }
+  #libraryList .row {
+    border: 1px solid #d4d9cd;
+    border-radius: 12px;
+    padding: 8px 10px;
+  }
+  #libraryList span {
+    flex: 1;
+    min-width: 200px;
+    font-size: 14px;
+  }
+  #libraryList b {
+    font-size: 16px;
+  }
+  #libraryBox {
+    width: 680px;
+  }
 </style>
+<div id="countdown" hidden aria-live="polite"></div>
+<aside id="geek" hidden aria-label="Geek mode">
+  <div class="geekTop">
+    <span>▌IVORY // LIVE TELEMETRY</span
+    ><button onclick="toggleGeek()" aria-label="Close Geek mode">×</button>
+  </div>
+  <div id="geekBody"></div>
+</aside>
 <main>
   <header>
     <h1>❚❙❚ &nbsp;Ivory Studio</h1>
-    <button id="midi" onclick="Bridge.scan()">Connect USB MIDI</button>
+    <button id="midi" onclick="Bridge.scan()">Connect USB MIDI</button
+    ><button
+      id="geekBtn"
+      onclick="toggleGeek()"
+      title="Show live stats from the AI, GPU and audio engine"
+    >
+      🤓 Geek
+    </button>
   </header>
   <div class="row">
     <select id="piece" onchange="loadPiece()" aria-label="Lesson">
@@ -425,6 +693,7 @@
       <option hidden>MusicXML</option>
       <option>Violin duet demo</option></select
     ><button class="green" onclick="choose()">＋ Import PDF</button
+    ><button onclick="showLibrary()">📚 Library</button
     ><button onclick="xmlPick()">MusicXML</button
     ><button onclick="rhythmDemo()">Rhythm demo</button
     ><button onclick="edit()">Edit notes</button
@@ -439,7 +708,13 @@
         ><button onclick="askCoach('practice')">Practice tips</button
         ><button onclick="askCoach('arrange')">Arrangement ideas</button>
       </div>
-      <form class="row" onsubmit="event.preventDefault();askCoach('ask')">
+      <form
+        class="row"
+        onsubmit="
+          event.preventDefault();
+          askCoach('ask');
+        "
+      >
         <input
           placeholder="Ask about these notes or your technique"
           id="askText"
@@ -464,8 +739,12 @@
     <div class="row">
       <button onclick="turn(-1)">‹</button><span id="pageNo"></span
       ><button onclick="turn(1)">›</button
-      ><button onclick="recognize()">Read full score</button
+      ><button onclick="recognize(true)">Read full score</button
       ><button onclick="zoom()">Zoom</button
+      ><select id="layout" aria-label="Page layout" onchange="relayout()">
+        <option value="auto">Auto pages</option>
+        <option value="1">One page</option>
+        <option value="2">Two pages</option></select
       ><label
         ><input
           id="follow"
@@ -473,11 +752,64 @@
           checked
           onchange="followNow()"
         />Follow score</label
-      >
+      ><button class="green" onclick="enterFocus()">⛶ Full screen</button>
     </div>
-    <div id="sheet">
-      <canvas id="score"></canvas>
+    <div
+      id="sheet"
+      onpointerdown="sheetDown(event)"
+      onpointerup="sheetUp(event)"
+      onpointercancel="touch=null"
+    >
+      <div id="pages">
+        <canvas id="score"></canvas><canvas id="score2" hidden></canvas>
+      </div>
       <div id="marks"></div>
+      <div id="focusBar">
+        <button
+          onclick="
+            turn(-1);
+            showBar();
+          "
+          aria-label="Previous page"
+        >
+          ‹</button
+        ><span id="focusPage"></span
+        ><button
+          onclick="
+            turn(1);
+            showBar();
+          "
+          aria-label="Next page"
+        >
+          ›</button
+        ><label
+          ><input
+            id="focusFollow"
+            type="checkbox"
+            checked
+            onchange="
+              $('follow').checked = checked;
+              followNow();
+              showBar();
+            "
+          />Follow</label
+        ><button
+          id="focusStop"
+          onclick="
+            duet ? playDuet() : demo();
+            showBar();
+          "
+        >
+          ■ Stop</button
+        ><button
+          onclick="
+            cueTrigger('button');
+            showBar();
+          "
+        >
+          🥁 Cue</button
+        ><span id="focusCue"></span><button onclick="exitFocus()">Exit</button>
+      </div>
     </div>
     <p id="notice">
       Experimental reading • Check the notes and rhythm before practicing.
@@ -533,7 +865,10 @@
           type="range"
           id="violinVol"
           value="72"
-          oninput="if(duet)duet.bus.gain.setTargetAtTime(value/100,ctx.currentTime,.02)" /></label
+          oninput="
+            if (duet)
+              duet.bus.gain.setTargetAtTime(value / 100, ctx.currentTime, 0.02);
+          " /></label
       ><button class="green" id="duetPlay" onclick="playDuet()">
         ▶ Play violin
       </button>
@@ -576,8 +911,103 @@
           aria-label="Drums volume"
         />
       </div>
+      <div>
+        <label><input type="checkbox" id="bass" />Bass</label
+        ><input
+          type="range"
+          id="bassVol"
+          min="0"
+          max="100"
+          value="60"
+          aria-label="Bass volume"
+        />
+      </div>
+      <div>
+        <label><input type="checkbox" id="guitar" />Guitar</label
+        ><input
+          type="range"
+          id="guitarVol"
+          min="0"
+          max="100"
+          value="45"
+          aria-label="Guitar volume"
+        />
+      </div>
+      <div>
+        <select id="groove" aria-label="Groove">
+          <option value="pop">Pop</option>
+          <option value="rock">Rock</option>
+          <option value="ballad">Ballad</option>
+          <option value="swing">Jazz swing</option>
+          <option value="bossa">Bossa nova</option>
+          <option value="shuffle">Blues shuffle</option>
+          <option value="romantic">Romantic ballad</option>
+          <option value="slow68">Slow 6/8 soul ballad</option>
+          <option value="brushes">Brush ballad (jazz)</option>
+          <option value="power">Power ballad</option></select
+        ><select id="fills" aria-label="Drum fills">
+          <option value="0">No fills</option>
+          <option value="4" selected>Fill every 4 bars</option>
+          <option value="8">Fill every 8 bars</option></select
+        ><select id="guitarPart" aria-label="Guitar part">
+          <option value="strum">Guitar: acoustic strum</option>
+          <option value="finger">Guitar: fingerpicked</option>
+          <option value="groove">Guitar: groove style</option>
+        </select>
+      </div>
     </div>
     <small id="bandStatus"></small>
+    <div class="mixer entry">
+      <div>
+        <select id="enterMode" aria-label="When the band comes in">
+          <option value="start">Band plays from the start</option>
+          <option value="bar">Band comes in at bar…</option>
+          <option value="cue">Band waits for my cue</option></select
+        ><input
+          type="number"
+          id="enterBar"
+          min="1"
+          value="1"
+          aria-label="Entry bar"
+        /><button
+          type="button"
+          id="enterHere"
+          onclick="entryHere()"
+          title="Use the bar of the current step"
+        >
+          ⌖ Here
+        </button>
+      </div>
+      <div>
+        Waits:
+        <label><input type="checkbox" id="waitDrums" checked />Drums</label
+        ><label><input type="checkbox" id="waitBass" checked />Bass</label
+        ><label><input type="checkbox" id="waitGuitar" checked />Guitar</label
+        ><label><input type="checkbox" id="waitStrings" />Strings</label>
+      </div>
+      <div>
+        <select id="cueWith" aria-label="Cue trigger">
+          <option value="any">Cue: any trigger</option>
+          <option value="soft">Cue: left (soft) pedal</option>
+          <option value="middle">Cue: middle pedal</option>
+          <option value="a0">Cue: lowest key A0</option>
+          <option value="c8">Cue: highest key C8</option>
+          <option value="key">Cue: Enter / Bluetooth pedal</option></select
+        ><label
+          ><input type="checkbox" id="waitClick" />Click while waiting</label
+        ><button
+          type="button"
+          class="green"
+          onclick="
+            cueTrigger('button') ||
+              say('Start ▶ Listen first, then cue the band.')
+          "
+        >
+          🥁 Cue
+        </button>
+      </div>
+    </div>
+    <small id="cueState"></small>
   </div>
   <section>
     <div class="row">
@@ -610,7 +1040,7 @@
     ><button id="drill" hidden onclick="drill()">Review mistakes</button
     ><span id="result"></span>
   </div>
-  <details id="timing" ontoggle="if(this.open)inspectBars()">
+  <details id="timing" ontoggle="if (this.open) inspectBars();">
     <summary id="timingTitle">Check bar timing</summary>
     <label
       ><input
@@ -624,7 +1054,15 @@
       Select a bar to hear its ending. Turning off corrections restores the
       original timing.
     </p>
-    <button onclick="lo=0;end=seq.length;reset()">All bars</button>
+    <button
+      onclick="
+        lo = 0;
+        end = seq.length;
+        reset();
+      "
+    >
+      All bars
+    </button>
     <div
       id="bars"
       style="max-height: 32vh; overflow: auto; display: grid; gap: 5px"
@@ -638,12 +1076,48 @@
   <details>
     <summary>Practice guide &amp; PDF tips</summary>
     <p>
-      Turn on Strings or Drums and press Listen. Switch off Piano for backing
-      only. Strings hold lower supporting chords and leave room for the selected
-      melody. Choose a melody line under Alto sax before pressing Listen.
-      Strings may rest during dense passages, and drums follow the detected
-      meter (4/4 by default). Melody only changes the piano track. Restart
-      playback after changing tempo.
+      Every imported PDF and MusicXML file is kept in 📚 Library with its
+      recognized notes, page and tempo, so opening it again is instant.
+      Importing the same file again opens the saved copy. Read full score forces
+      a fresh reading. Full screen shows only the music: tap the right or left
+      edge or swipe to turn pages, tap the middle for controls, and press Escape
+      or Exit to leave. Bluetooth page-turn pedals that send arrow or Page
+      Up/Down keys work too. In landscape, Auto pages shows two pages side by
+      side.
+    </p>
+    <p>
+      Turn on Strings, Drums, Bass or Guitar and press Listen. Switch off Piano
+      for backing only. Pick a groove and how often the drummer plays a fill;
+      changes apply while playing. For slow romantic songs try Romantic ballad
+      (soft kick, rim clicks and gentle hats), Slow 6/8 soul ballad (a triplet
+      feel like At Last), Brush ballad (jazz brushes) or Power ballad for a big
+      chorus. Guitar: acoustic strum (default) strums full open-string chords
+      down and up in every groove. Guitar: fingerpicked plays broken chords from
+      the bass string up, which suits slow love songs. Guitar: groove style
+      switches to picking, palm mutes or chops that suit the groove. Bass and
+      guitar only accompany: they follow the harmony in a lower register and
+      never double the melody. Strings hold lower supporting chords and leave
+      room for the selected melody. Choose a melody line under Alto sax before
+      pressing Listen. Strings may rest during dense passages, and drums follow
+      the detected meter (4/4 by default). Melody only changes the piano track.
+      Restart playback after changing tempo.
+    </p>
+    <p>
+      Solo first, band later: under the mixer choose
+      <b>Band comes in at bar…</b> and type the bar (or tap ⌖ Here on a step),
+      or choose <b>Band waits for my cue</b>. Tick which tracks wait. Switch off
+      Piano so you play the piano part yourself, then press Listen; the app
+      keeps time, and Click while waiting gives a quiet beat during your solo.
+      To cue hands-free, press the left or middle pedal, the lowest A0 or
+      highest C8 key, or Enter (most Bluetooth page-turn pedals can send Enter).
+      The band comes in on the next bar line with a lead-in fill and crash. Cue
+      again to drop it back out. 🥁 Cue does the same on screen and in full
+      screen.
+    </p>
+    <p>
+      Listen and Duet count down 5 seconds and go full screen. Tap the middle of
+      the sheet for ■ Stop. Piano sound: Salamander Grand Piano by Alexander
+      Holm (CC-BY 3.0).
     </p>
     <p>
       Connect the piano’s USB TO HOST port with a data cable or USB cable. Tap
@@ -673,6 +1147,14 @@
     <button class="green" onclick="save()">Save passage</button>
     <button onclick="$('editor').close()">Cancel</button>
   </dialog>
+  <dialog id="libraryBox">
+    <h2>📚 Library</h2>
+    <p>
+      Scores saved in this browser. Their notes do not need to be read again.
+    </p>
+    <div id="libraryList"></div>
+    <button onclick="$('libraryBox').close()">Close</button>
+  </dialog>
 </main>
 <script src="browser.js"></script>
 <script src="abcjs-basic-min.js"></script>
@@ -683,4 +1165,5 @@
 <script src="band.js"></script>
 <script src="timing.js"></script>
 <script src="music.js"></script>
+<script src="geek.js"></script>
 <script src="main.js"></script>

@@ -41,7 +41,7 @@ let seq = [],
   playing = false,
   timer,
   ctx,
-  pages = +localStorage.pages || 0,
+  pages = 0,
   pg = 0,
   img,
   src,
@@ -59,6 +59,13 @@ function id() {
   return "score" + $("piece").selectedIndex + "-" + 0;
 }
 function persist() {
+  let i = $("piece").selectedIndex,
+    rec = i === 5 ? sheet : i === 6 ? xmlSheet : null;
+  if (rec) {
+    rec.seq = seq;
+    saveSheet(rec);
+    return;
+  }
   try {
     localStorage.setItem(id(), JSON.stringify(seq));
   } catch {
@@ -68,17 +75,7 @@ function persist() {
 }
 function choose() {
   stopPlay();
-  if (!pages || confirm("Replace your saved PDF and its edits?")) Bridge.pick();
-}
-function imported(n) {
-  $("follow").checked = true;
-  for (let i = 0; i < pages; i++) localStorage.removeItem("score5-" + i);
-  pages = n;
-  pg = 0;
-  localStorage.pages = n;
-  $("piece").options[5].hidden = false;
-  $("piece").selectedIndex = 5;
-  loadPiece();
+  Bridge.pick();
 }
 function fail(s) {
   loading = false;
@@ -90,12 +87,17 @@ function loadPiece() {
   requestId++;
   stopPlay();
   let i = $("piece").selectedIndex;
+  if (i !== 5) exitFocus();
   img = null;
   src = null;
   displayed = -1;
   $("marks").replaceChildren();
   $("pdf").hidden = i !== 5;
-  let saved = localStorage.getItem(id());
+  localStorage.piece = i;
+  let rec = i === 5 ? sheet : i === 6 ? xmlSheet : null,
+    saved = rec
+      ? rec.seq && JSON.stringify(rec.seq)
+      : localStorage.getItem(id());
   seq = applyTiming(
     saved
       ? JSON.parse(saved)
@@ -107,26 +109,36 @@ function loadPiece() {
   );
   lo = 0;
   end = seq.length;
+  if (rec?.bpm) {
+    $("bpm").value = rec.bpm;
+    syncViolinTempo();
+  }
+  if (rec) {
+    rec.opened = Date.now();
+    saveSheet(rec);
+  }
   reset();
+  restoreEntry();
   if (i === 5) {
+    pages = sheet.pages;
+    pg = Math.min(sheet.page || 0, pages - 1);
     if ($("follow").checked)
       pg =
         seq
           .find((e) => e.notes?.some((n) => n.marks))
-          ?.notes.find((n) => n.marks)?.marks[0][2] ?? 0;
-    $("pageNo").textContent = pg + 1 + " / " + pages;
-    $("score").width = 1;
-    $("score").height = 1;
+          ?.notes.find((n) => n.marks)?.marks[0][2] ?? pg;
+    pg = firstShown(pg);
+    $("pageNo").textContent = $("focusPage").textContent = pageLabel();
+    for (let c of [$("score"), $("score2")]) {
+      c.width = 1;
+      c.height = 1;
+    }
+    $("score2").hidden = true;
     $("notice").textContent = "Opening page…";
     loading = true;
     Bridge.page(pg);
     if (!seq.length) recognize();
   }
-}
-function zoom() {
-  let c = $("score");
-  c.style.width = c.style.width === "180%" ? "100%" : "180%";
-  paint();
 }
 function edit() {
   stopPlay();
@@ -185,6 +197,9 @@ function stopPlay() {
     ctx.close();
     ctx = null;
   }
+  showCount(0);
+  document.body?.classList.remove("playing");
+  if (mixRestored) updateMix();
 }
 let misses = {};
 function drill() {
@@ -283,6 +298,7 @@ function tone(n, d = 0.55) {
   ctx = ctx || new AudioContext();
   ctx.resume();
   let t = ctx.currentTime;
+  if (piano(ctx, ctx.destination, n, t, Math.max(d, 0.5), 0.8)) return;
   [1, 2, 3].forEach((f, i) => {
     let o = ctx.createOscillator(),
       g = ctx.createGain();
@@ -372,10 +388,14 @@ function hit(n, midi) {
   render();
   skip();
 }
-$("piece").options[5].hidden = !pages;
-$("piece").options[6].hidden = !localStorage.getItem("score6-0");
-$("band").oninput = updateMix;
-updateMix();
+{
+  let last = Number(localStorage.piece);
+  if ((last >= 0 && last < 5) || last === 7) $("piece").selectedIndex = last;
+}
+if (localStorage.layout) $("layout").value = localStorage.layout;
+$("band").oninput = $("band").onchange = updateMix;
+restoreMix();
+loadPiano();
 syncViolinTempo();
 loadPiece();
 initBrowser();

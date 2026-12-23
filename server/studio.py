@@ -1,18 +1,11 @@
-import io
-import os
-import subprocess
-import tempfile
-import threading
-import zipfile
-from fractions import Fraction as F
-from http.server import SimpleHTTPRequestHandler
 from pathlib import Path
+import subprocess, tempfile, io, zipfile, json, threading, hashlib, re, time, collections
+from fractions import Fraction as F
 from xml.etree import ElementTree as ET
-
-from positions import locate, readbook
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = Path(__file__).resolve().parent
-
+import os
 
 WEB = ROOT.parent / "web"
 AUDIVERIS = Path(
@@ -21,9 +14,26 @@ AUDIVERIS = Path(
     )
 ).resolve()
 lock = threading.Lock()
+from positions import locate, readbook
+
+TIE_SLACK = F(1, 16)
 
 
-def score(data, bars=()):
+# A tied continuation joins the held note even when OMR renumbers the voice or staff at a
+# bar line, or reads the previous bar a little short. Without a 'stop' mark it must line up exactly.
+def tied_from(pending, key, last, stop):
+    fits = lambda end: -TIE_SLACK <= last - end <= (2 if stop else TIE_SLACK)
+    exact = pending.pop(key, None)
+    if exact and fits(exact[0]):
+        return exact
+    if stop:
+        for k, v in list(pending.items()):
+            if k[0] == key[0] and k[2] == key[2] and fits(v[0]):
+                return pending.pop(k)
+    return None
+
+
+def score(data, bars=(), onsets=None):
     if data.startswith(b"PK"):
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             f = next(
@@ -55,6 +65,7 @@ def score(data, bars=()):
     parts = root.findall("part")
     events = {}
     pending = {}
+    slurred = {}
     base = F(0)
     div = {}
     meter = {}
@@ -111,9 +122,23 @@ def score(data, bars=()):
                     v.get("type")
                     for v in a.findall("tie") + a.findall("notations/tied")
                 }
+                slurs = [
+                    (v.get("type"), v.get("number", "1"))
+                    for v in a.findall("notations/slur")
+                ]
                 key = (pi, a.findtext("voice", "1"), n, a.findtext("staff", "1"))
-                prev = pending.pop(key, None)
-                if prev and "stop" in ties and prev[0] == last:
+                prev = tied_from(pending, key, last, "stop" in ties)
+                for kind, num in slurs:
+                    # OMR often reads a tie as a slur: a slur joining two adjacent notes of the same pitch is a tie.
+                    s = slurred.pop((pi, num), None) if kind == "stop" else None
+                    if (
+                        prev is None
+                        and s
+                        and s[1] == n
+                        and abs(last - s[0]) <= TIE_SLACK
+                    ):
+                        prev = s[0], s[2]
+                if prev:
                     note = prev[1]
                     note["length"] += float(d)
                     note["tied"] = True
@@ -145,6 +170,8 @@ def score(data, bars=()):
                         + a.findtext("type", "note"),
                     )
                     e["notes"].append(note)
+                if onsets is not None:
+                    onsets.setdefault(j, set()).add(last - base)
                 loc = locate(bars, j, last - base, key[1])
                 if loc:
                     note.setdefault("marks", []).append(
@@ -152,6 +179,9 @@ def score(data, bars=()):
                     )
                 if "start" in ties:
                     pending[key] = (last + d, note)
+                for kind, num in slurs:
+                    if kind == "start":
+                        slurred[(pi, num)] = (last + d, n, note)
         base = finish
     if not events:
         raise ValueError()
@@ -163,22 +193,149 @@ def score(data, bars=()):
     return dict(seq=[events[t] for t in times], tempo=tempo, count=len(master))
 
 
-def convert(data):
+CACHE = ROOT / "cache"
+# Live progress of the current reading and a short history, shown in Geek mode.
+JOB = dict(state="idle")
+HISTORY = collections.deque(maxlen=12)
+LINE = re.compile(r"(INFO|WARN|ERROR)\s+\[music(?:#(\d+))?\]\s+(\w+)\s+\d+\s*\|\s*(.*)")
+
+
+def audiveris(pdf, out, sheets=()):
+    out.mkdir()
+    proc = subprocess.Popen(
+        [
+            str(AUDIVERIS),
+            "-batch",
+            "-export",
+            "-output",
+            str(out),
+            *(["-sheets", *sheets] if sheets else []),
+            "--",
+            str(pdf),
+        ],
+        cwd=out,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    timer = threading.Timer(420, proc.kill)
+    timer.start()
+    lines = []
+    try:
+        for raw in proc.stdout:
+            line = raw.decode("utf-8", "replace").rstrip()
+            lines.append(line)
+            JOB["lines"] = JOB.get("lines", 0) + 1
+            m = LINE.search(line)
+            if not m:
+                continue
+            if m[2]:
+                JOB.update(page=int(m[2]), step=m[3])
+            pages = re.search(r"(\d+) sheets? in ", m[4])
+            if pages:
+                JOB["pages"] = int(pages[1])
+            JOB["tail"] = (
+                JOB.get("tail", [])
+                + [("p" + m[2] + " " if m[2] else "") + m[3] + ": " + m[4][:100]]
+            )[-8:]
+        proc.wait()
+    finally:
+        timer.cancel()
+    return "\n".join(lines)
+
+
+# Audiveris takes minutes, so each PDF's result is kept by content hash. fresh=True reads it again.
+def convert(data, fresh=False):
+    started = time.time()
     if not data.startswith(b"%PDF"):
-        return score(data)
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp)
-        pdf = path / "music.pdf"
-        pdf.write_bytes(data)
-        subprocess.run(
-            [str(AUDIVERIS), "-batch", "-export", "-output", tmp, "--", str(pdf)],
-            cwd=tmp,
-            timeout=420,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.STDOUT,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        result = score(data)
+        result["stats"] = dict(
+            engine="MusicXML parser",
+            seconds=round(time.time() - started, 2),
+            steps=len(result["seq"]),
+            notes=sum(len(e["notes"]) for e in result["seq"]),
+            cached=False,
         )
-        return readbook(path, score)
+        HISTORY.append(dict(result["stats"], at=time.time()))
+        return result
+    saved = CACHE / (hashlib.sha256(data).hexdigest() + ".json")
+    if saved.exists() and not fresh:
+        try:
+            result = json.loads(saved.read_text(encoding="utf-8"))
+            result["stats"] = dict(result.get("stats", {}), cached=True)
+            HISTORY.append(
+                dict(
+                    result["stats"],
+                    at=time.time(),
+                    lookup=round(time.time() - started, 3),
+                )
+            )
+            return result
+        except Exception:
+            pass
+    JOB.clear()
+    JOB.update(
+        state="reading",
+        started=started,
+        pages=0,
+        page=0,
+        step="starting Audiveris",
+        tail=[],
+        lines=0,
+        size=len(data),
+    )
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            pdf = path / "music.pdf"
+            pdf.write_bytes(data)
+            log = audiveris(pdf, path / "all")
+            pages = int((re.findall(r"(\d+) sheets? in ", log) or ["0"])[0])
+            failed = sorted(
+                {
+                    int(n)
+                    for n in re.findall(
+                        r"\[music#(\d+)\][^\r\n]*Error processing stub", log
+                    )
+                }
+            )
+            skipped = []
+            if not any((path / "all").rglob("*.mxl")) and failed:
+                # Audiveris exports nothing when any page fails, so read again without the pages it could not read.
+                good = [str(n) for n in range(1, pages + 1) if n not in failed]
+                if good:
+                    skipped = failed
+                    JOB.update(state="retrying", skipped=failed)
+                    log += audiveris(pdf, path / "retry", good)
+            out = path / ("retry" if skipped else "all")
+            if not any(out.rglob("*.mxl")):
+                raise ValueError(
+                    "Audiveris could not read "
+                    + ("page " + ", ".join(map(str, failed)) if failed else "this PDF")
+                )
+            result = readbook(out, score)
+            result["stats"] = dict(
+                engine="Audiveris",
+                pages=pages,
+                skipped=skipped,
+                seconds=round(time.time() - started, 1),
+                cached=False,
+                read=pages - len(skipped),
+                steps=len(result["seq"]),
+                notes=sum(len(e["notes"]) for e in result["seq"]),
+                lines=JOB.get("lines", 0),
+            )
+    except Exception as e:
+        JOB.update(state="failed", error=str(e)[:200], finished=time.time())
+        raise
+    JOB.update(state="done", finished=time.time())
+    HISTORY.append(dict(result["stats"], at=time.time()))
+    try:
+        CACHE.mkdir(exist_ok=True)
+        saved.write_text(json.dumps(result), encoding="utf-8")
+    except OSError:
+        pass
+    return result
 
 
 class Server(SimpleHTTPRequestHandler):

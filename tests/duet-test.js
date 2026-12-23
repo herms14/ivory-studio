@@ -82,7 +82,7 @@ eval(
 assert.equal($('violinLine').value,'Part 1')
 let same={beats:1,notes:[{line:'Part 1 / staff 1 / voice 1',n:60},{line:'Part 2 / staff 1 / voice 1',n:60}]}
 assert.deepEqual(splitDuet([same],'Part 1')[0].keys,[60])
-playDuet();assert(duet);let audio=ctx;let start=duet.start
+playDuet();assert(duet);let audio=ctx;let start=duet.start;assert(start-audio.currentTime>=5,'5-second lead before the music')
 audio.currentTime=start;job();hit(48,true);hit(64,true);assert.equal(duet.played,2)
 for(let i=1;i<=160;i++){audio.currentTime=start+i*.05;job()}
 let strings=attacks.filter(a=>a[0]==='sawtooth')

@@ -8,7 +8,8 @@ const postLocal = async (path, data = {}) => {
   return r.json();
 };
 function modelLabel(data) {
-  if ("tablet" in data) $("pairTools").hidden = !data.tablet || location.hostname !== "127.0.0.1";
+  if ("tablet" in data)
+    $("pairTools").hidden = !data.tablet || location.hostname !== "127.0.0.1";
   $("localState").textContent = data.ready
     ? data.model +
       (data.vram

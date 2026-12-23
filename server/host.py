@@ -1,19 +1,75 @@
-import hmac
-import ipaddress
-import json
-import os
-import secrets
-import ssl
-import threading
-import time
+import ssl, time, secrets, hmac, threading, subprocess, os, json, ipaddress
+from pathlib import Path
 from http.cookies import SimpleCookie
 from http.server import ThreadingHTTPServer
+import platform
+from studio import Server, ROOT, WEB, convert, lock, AUDIVERIS, JOB, HISTORY, CACHE
+from coach import coach, status, local, LAST
 
-from coach import coach, status
-from studio import AUDIVERIS, ROOT, Server, convert, lock
+STARTED = time.time()
+COUNTS = {"read": 0, "coach": 0, "stats": 0}
+gpuCache = [0, None]
+
+
+def gpu():
+    if time.time() - gpuCache[0] > 1.5:
+        try:
+            out = (
+                subprocess.run(
+                    [
+                        "nvidia-smi",
+                        "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw",
+                        "--format=csv,noheader,nounits",
+                    ],
+                    capture_output=True,
+                    timeout=3,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                .stdout.decode()
+                .splitlines()[0]
+            )
+            name, util, used, total, temp, power = [v.strip() for v in out.split(",")]
+            gpuCache[1] = dict(
+                name=name,
+                util=float(util),
+                used=float(used),
+                total=float(total),
+                temp=float(temp),
+                power=float(power) if power[:1].isdigit() else None,
+            )
+        except Exception:
+            gpuCache[1] = None
+        gpuCache[0] = time.time()
+    return gpuCache[1]
+
+
+# Real counters from the server, the score reader, the local model and the GPU for Geek mode.
+def stats():
+    try:
+        llm = status()
+    except Exception:
+        llm = {"ready": False}
+    job = dict(JOB)
+    if job.get("started"):
+        job["elapsed"] = round((job.get("finished") or time.time()) - job["started"], 1)
+    files = list(CACHE.glob("*.json")) if CACHE.exists() else []
+    return dict(
+        uptime=round(time.time() - STARTED),
+        pid=os.getpid(),
+        python=platform.python_version(),
+        requests=COUNTS,
+        job=job,
+        history=list(HISTORY)[::-1],
+        cache=dict(files=len(files), bytes=sum(f.stat().st_size for f in files)),
+        llm=dict(llm, last=dict(LAST)),
+        gpu=gpu(),
+    )
+
 
 CONFIG = ROOT.parent / ".local"
 IP = os.environ.get("IVORY_TABLET_IP", "")
+PROXY_IP = os.environ.get("IVORY_PROXY_IP", "")
+PROXY_HOST = os.environ.get("IVORY_PROXY_HOST", "")
 DESKTOP_PORT = int(os.environ.get("IVORY_PORT", "18765"))
 PORT = 18766
 lanhost = f"{IP}:{PORT}"
@@ -33,7 +89,15 @@ class App(Server):
 
     def allowed(self):
         self.lan = self.server.server_port == PORT
-        if self.headers.get("Host") != (lanhost if self.lan else localHost):
+        self.expected = lanhost if self.lan else localHost
+        if (
+            self.lan
+            and PROXY_IP
+            and self.client_address[0] == PROXY_IP
+            and self.headers.get("Host") == PROXY_HOST
+        ):
+            self.expected = PROXY_HOST
+        if self.headers.get("Host") != self.expected:
             return False
         if not self.lan:
             return True
@@ -74,6 +138,9 @@ class App(Server):
                 return self.reply(dict(status(), tablet=bool(IP)))
             except Exception:
                 return self.reply({"ready": False, "tablet": bool(IP)})
+        if self.path == "/stats":
+            COUNTS["stats"] += 1
+            return self.reply(stats())
         super().do_GET()
 
     def do_HEAD(self):
@@ -84,10 +151,14 @@ class App(Server):
     def do_POST(self):
         global code, expiry, session, tries
         ok = self.allowed()
-        origin = "https://" + lanhost if self.lan else "http://" + localHost
+        origin = ("https://" if self.lan else "http://") + self.expected
         if self.headers.get("Origin") != origin or self.headers.get("X-Ivory") != "1":
             return self.send_error(403)
-        if self.lan and self.path == "/pair":
+        if (
+            self.lan
+            and self.path == "/pair"
+            and self.headers.get("Host") == self.expected
+        ):
             with pairlock:
                 if (
                     self.headers.get("Content-Length") != "8"
@@ -130,12 +201,13 @@ class App(Server):
         if not 0 < n <= (50000000 if self.path == "/read" else 2400000):
             return self.send_error(413)
         data = self.rfile.read(n)
+        COUNTS[self.path[1:]] += 1
         try:
             if self.path == "/coach":
                 answer = coach(json.loads(data))
             else:
                 with lock:
-                    answer = convert(data)
+                    answer = convert(data, self.headers.get("X-Fresh") == "1")
         except Exception as e:
             print(type(e).__name__, flush=True)
             return self.send_error(422)

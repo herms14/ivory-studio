@@ -7,7 +7,7 @@ function measured(e) {
 }
 function spans(events) {
   let out = [];
-  for (let i = 0; i < events.length; ) {
+  for (let i = 0; i < events.length;) {
     let start = i,
       e = events[i++];
     if (!e.measure || !Number.isFinite(e.offset)) continue;

@@ -1,20 +1,17 @@
 let requestId = 0;
-async function transcribe(data, isPDF) {
-  const ticket = ++requestId;
+// rec is the library record that receives the notes, even if another score is opened meanwhile.
+async function transcribe(data, rec, fresh = false) {
+  const ticket = ++requestId,
+    isPDF = rec.kind === "pdf";
   stopPlay();
   if (isPDF)
     $("notice").textContent =
       "Reading the full score locally… This may take several minutes.";
   say("Reading notes, voices and rhythm…");
   try {
-    let res = await fetch("/read", {
-      method: "POST",
-      headers: {
-        "X-Ivory": "1",
-        "Content-Type": isPDF ? "application/pdf" : "application/octet-stream",
-      },
-      body: data,
-    });
+    let headers = { "X-Ivory": "1" };
+    if (fresh) headers["X-Fresh"] = "1";
+    let res = await fetch("/read", { method: "POST", headers, body: data });
     if (res.status === 503) {
       if (ticket === requestId)
         fail(
@@ -24,24 +21,38 @@ async function transcribe(data, isPDF) {
     }
     if (!res.ok) throw Error();
     let result = await res.json();
-    if (ticket !== requestId) return;
+    rec.seq = result.seq;
+    if (result.tempo) rec.bpm = Math.round(result.tempo);
+    if (result.stats) rec.stats = result.stats;
+    await saveSheet(rec);
+    let skipped = result.stats?.skipped?.length
+      ? " Page " +
+        result.stats.skipped.join(", ") +
+        " could not be read and was skipped."
+      : "";
+    if (skipped) say(rec.name + " is ready." + skipped);
     if (!isPDF) {
-      $("piece").options[6].hidden = false;
-      $("piece").selectedIndex = 6;
-      $("pdf").hidden = true;
-      img = null;
-    } else if ($("piece").selectedIndex !== 5) return;
-    seq = result.seq;
-    persist();
-    seq = applyTiming(seq);
+      if (ticket === requestId) openSheet(rec);
+      else say(rec.name + " is ready in your library.");
+      return;
+    }
+    if (
+      ticket !== requestId ||
+      $("piece").selectedIndex !== 5 ||
+      sheet?.id !== rec.id
+    ) {
+      say(rec.name + " is ready in your library.");
+      return;
+    }
+    seq = applyTiming(JSON.parse(JSON.stringify(rec.seq)));
     lo = 0;
     end = seq.length;
-    if (result.tempo) {
-      $("bpm").value = Math.round(result.tempo);
+    if (rec.bpm) {
+      $("bpm").value = rec.bpm;
       syncViolinTempo();
     }
     reset();
-    if (isPDF) $("notice").textContent = followText();
+    $("notice").textContent = followText() + skipped;
   } catch {
     if (ticket === requestId)
       fail(
@@ -49,21 +60,95 @@ async function transcribe(data, isPDF) {
       );
   }
 }
-async function recognize() {
-  let bytes = await storage("readonly", (s) => s.get("current"));
-  if (bytes) await transcribe(bytes, true);
+async function recognize(fresh = false) {
+  let rec = sheet;
+  if (!rec) return;
+  if (
+    fresh &&
+    rec.seq?.length &&
+    !confirm(
+      "Read this score again? This replaces its saved notes and can take several minutes.",
+    )
+  )
+    return;
+  let bytes = await storage("readonly", (s) => s.get(rec.id));
+  if (bytes) await transcribe(bytes, rec, fresh);
+}
+async function importXml(bytes, name) {
+  let id = "xml-" + (await digest(bytes)),
+    rec = await getSheet(id);
+  if (rec?.seq?.length) {
+    openSheet(rec);
+    say("Opened from your library. Notes were already read.");
+    return;
+  }
+
+  transcribe(
+    bytes,
+    rec || { id, kind: "xml", name: title(name), seq: null, added: Date.now() },
+  );
 }
 function xmlPick() {
   let f = document.createElement("input");
   f.type = "file";
   f.accept = ".mxl,.xml,.musicxml";
   f.onchange = async () => {
-    if (f.files[0]) transcribe(await f.files[0].arrayBuffer(), false);
+    if (f.files[0]) importXml(await f.files[0].arrayBuffer(), f.files[0].name);
   };
   f.click();
 }
+// Grand piano: Salamander Grand Piano (Yamaha C5, CC-BY 3.0, Alexander Holm) sampled every
+// three semitones from A0 to C8; notes in between are pitch-shifted at most one semitone.
+const PIANO_FILES = Array.from({ length: 30 }, (_, k) => {
+  let n = 21 + 3 * k;
+  return ["C", "Ds", "Fs", "A"][(n % 12) / 3] + (Math.floor(n / 12) - 1);
+});
+let pianoSamples = null;
+function loadPiano() {
+  if (
+    pianoSamples ||
+    typeof OfflineAudioContext === "undefined" ||
+    typeof fetch === "undefined"
+  )
+    return;
+  let decoder = new OfflineAudioContext(2, 1, 44100);
+  pianoSamples = Promise.all(
+    PIANO_FILES.map((f) =>
+      fetch("piano/" + f + ".mp3")
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(f)))
+        .then((b) => decoder.decodeAudioData(b)),
+    ),
+  );
+  pianoSamples.then(
+    (list) => (pianoSamples.ready = list),
+    () => (pianoSamples = null),
+  );
+}
+function piano(audio, dest, n, t, d, vel = 0.75) {
+  let list = pianoSamples?.ready;
+  if (!list) return false;
+  let k = Math.max(0, Math.min(29, Math.round((n - 21) / 3))),
+    src = audio.createBufferSource(),
+    g = audio.createGain(),
+    f = audio.createBiquadFilter();
+  src.buffer = list[k];
+  src.playbackRate.value = 2 ** ((n - 21 - 3 * k) / 12);
+  // Softer notes are darker as well as quieter, like a real hammer.
+  f.type = "lowpass";
+  f.frequency.value = 900 + vel ** 2 * 9000;
+  f.Q.value = 0.5;
+  let level = 0.62 * vel ** 1.4,
+    release = n >= 89 ? 0.45 : 0.11;
+  g.gain.setValueAtTime(level, t);
+  g.gain.setTargetAtTime(0, t + d, release);
+  src.connect(f).connect(g).connect(dest);
+  src.start(t, 0);
+  src.stop(t + d + release * 7);
+  return true;
+}
 function voice(n, t, d) {
   let a = ctx;
+  if (piano(a, mix.piano, n, t, d, 0.7 + Math.random() * 0.08)) return;
   for (let [ratio, level] of [
     [1, 0.13],
     [2, 0.044],
@@ -82,6 +167,58 @@ function voice(n, t, d) {
     osc.stop(t + d + 0.07);
   }
 }
+// Every start gets a 5-second lead: a big on-screen countdown, with tempo clicks over the last bar.
+const LEAD = 5;
+function countIn(audio, unit) {
+  let [num, den] = (seq.slice(lo, end).find((e) => e.meter)?.meter || "4/4")
+    .split("/")
+    .map(Number);
+  if (
+    !Number.isInteger(num) ||
+    num < 1 ||
+    num > 16 ||
+    ![2, 4, 8, 16].includes(den)
+  ) {
+    num = 4;
+    den = 4;
+  }
+  let compound = den === 8 && num % 3 === 0 && num >= 6,
+    pulse = ((unit * 4) / den) * (compound ? 3 : 1),
+    count = num / (compound ? 3 : 1);
+  let start = audio.currentTime + 0.12 + LEAD,
+    clicks = Math.max(1, Math.min(count, Math.floor(LEAD / pulse)));
+  for (let i = 0; i < clicks; i++) {
+    let t = start - (clicks - i) * pulse,
+      o = audio.createOscillator(),
+      g = audio.createGain();
+    o.frequency.value = (count - clicks + i) % count ? 740 : 1100;
+    g.gain.setValueAtTime(0.09, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
+    o.connect(g).connect(audio.destination);
+    o.start(t);
+    o.stop(t + 0.08);
+  }
+  return { start, pulse, count: clicks };
+}
+function showCount(n) {
+  let el = $("countdown");
+  if (!el) return;
+  el.hidden = !n;
+  if (n && el.textContent !== String(n)) el.textContent = n;
+}
+// Playing always goes full screen: the sheet-only view for PDFs, otherwise the whole page.
+function goFull() {
+  if (!$("pdf").hidden) {
+    enterFocus();
+    return;
+  }
+  let el = document.documentElement,
+    go = el?.requestFullscreen || el?.webkitRequestFullscreen;
+  if (go && !(document.fullscreenElement || document.webkitFullscreenElement))
+    try {
+      go.call(el)?.catch?.(() => {});
+    } catch {}
+}
 function demo(split = null) {
   if (playing) {
     stopPlay();
@@ -92,18 +229,16 @@ function demo(split = null) {
   }
   if (!seq.length) return;
   stopPlay();
+  goFull();
   ctx = new AudioContext();
   ctx.resume();
   playing = true;
   got.clear();
   at = lo;
   $("play").textContent = "■ Stop";
-  say(
-    "Listen for the held notes. The next key can start while another still sounds.",
-  );
+  document.body?.classList.add("playing");
   let audio = ctx,
     unit = ms(split ? "violinBpm" : "bpm") / 1000,
-    start = audio.currentTime + 0.06,
     queue = [],
     total = 0,
     idx = 0,
@@ -113,9 +248,10 @@ function demo(split = null) {
     total += seq[i].beats * unit;
   }
   let bandTick = split ? () => {} : setupBand(audio, unit);
+  let lead = countIn(audio, unit),
+    start = lead.start;
   if (split) {
-    duet = beginDuet(split, audio, unit);
-    start = duet.start;
+    duet = beginDuet(split, audio, unit, lead);
     render();
   }
   let until = 0;
@@ -132,10 +268,18 @@ function demo(split = null) {
   function tick() {
     if (!playing || ctx !== audio) return;
     let time = audio.currentTime - start;
-    if (duet && time < 0)
-      say("Count in · " + Math.min(duet.count, Math.ceil(-time / duet.pulse)));
-    if (duet && time >= 0 && shown < 0)
-      say("Play the piano notes in gold. Listen for the violin.");
+    if (time < 0) {
+      let n = Math.ceil(-time);
+      showCount(n);
+      say("Starting in " + n + "…");
+    } else if (shown < 0 && !$("countdown")?.hidden) {
+      showCount(0);
+      say(
+        duet
+          ? "Play the piano notes in gold. Listen for the violin."
+          : "Listen for the held notes. The next key can start while another still sounds.",
+      );
+    }
     if (time >= total) {
       if (!$("loop").checked) {
         if (duet) {
@@ -215,8 +359,8 @@ function explain(e) {
   return prefix + text + (gap > 0.001 ? "  ·  " + fmt(gap) + "♩ silence" : "");
 }
 async function rhythmDemo() {
-  await transcribe(
+  await importXml(
     await (await fetch("./rhythm.musicxml")).arrayBuffer(),
-    false,
+    "Rhythm demo",
   );
 }

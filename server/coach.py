@@ -1,14 +1,11 @@
-import base64
-import json
-import os
-import threading
-import urllib.request
+import base64, json, threading, time, urllib.request
 
 MODEL = "qwen3-vl:4b-instruct"
-
+import os
 
 URL = f"http://127.0.0.1:{int(os.environ.get('IVORY_OLLAMA_PORT', '11434'))}/api/"
 gate = threading.Lock()
+LAST = {}
 
 
 def local(route, payload=None, timeout=200):
@@ -67,5 +64,18 @@ def coach(body):
                 messages=[dict(role="system", content=system), msg],
                 options=dict(num_ctx=4096, num_predict=600, temperature=0.2),
             ),
+        )
+        ns = lambda k: response.get(k, 0) / 1e9
+        LAST.clear()
+        LAST.update(
+            mode=mode,
+            at=time.time(),
+            prompt_tokens=response.get("prompt_eval_count", 0),
+            tokens=response.get("eval_count", 0),
+            tok_per_s=round(
+                response.get("eval_count", 0) / max(ns("eval_duration"), 1e-9), 1
+            ),
+            load_s=round(ns("load_duration"), 2),
+            total_s=round(ns("total_duration"), 2),
         )
         return dict(answer=response["message"]["content"].strip(), **status())

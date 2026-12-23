@@ -26,10 +26,14 @@ The basic app uses the Python standard library and bundled browser libraries. It
 
 | Tool | What it does |
 | --- | --- |
-| PDF import | Uses Audiveris on the PC to read a printed score. Follow score highlights mapped notes and turns pages. |
+| PDF import | Uses Audiveris on the PC to read a printed score. Pages Audiveris cannot read are skipped instead of failing the whole score. Follow score highlights mapped notes and turns pages. |
 | Check bar timing | Flags and adjusts some overlong measures. Toggle corrections off to compare the original reading. |
 | Alto sax | Generates a printable E♭ treble-clef part. Choose the source voice and octave if the automatic selection misses the tune. |
-| Accompaniment | Mix piano, sustained backing strings and drums. Mute piano to play the lead yourself. |
+| Accompaniment | Mix grand piano (Salamander samples), strings, drums, bass and acoustic guitar (strummed, fingerpicked or groove style). Grooves include pop, rock and ballads such as Romantic ballad, Slow 6/8 soul, Brush ballad and Power ballad, with selectable fills. Bass and guitar only accompany. Mute piano to play the lead yourself. |
+| Band entrance | Start the band at a chosen bar or on cue (pedal, lowest A0 or highest C8 key, Enter or 🥁 Cue), so you can play a solo intro first. |
+| Full screen | Listen and Duet count down 5 seconds and go full screen with only the music. Auto pages shows two pages side by side in landscape. |
+| Library | Every imported score is saved in the browser with its recognized notes, so it opens instantly next time. The server also caches readings. |
+| Geek mode | 🤓 Geek shows live stats: Audiveris page progress, local model tokens per second, GPU load and VRAM (NVIDIA), audio voices, detected chords and MIDI input. |
 | Local coach | Uses an optional local Ollama model for practice advice, questions, arrangement ideas and experimental PDF passage review. |
 
 ## Limitations and storage
@@ -37,7 +41,7 @@ The basic app uses the Python standard library and bundled browser libraries. It
 - Score recognition can miss notes, rests, ties and instrument labels. Check the reading against the original. Playback follows written order without expanding repeats. Generated backing and sax parts are estimates.
 - Regular practice checks pitches at your own pace. Duet mode runs at a fixed tempo and compares MIDI attacks to the scheduled piano notes. It treats the other parts as piano.
 - The local model can misread staff positions. Its advice never edits the score. It does not listen to the room.
-- The browser stores the current PDF and lesson data locally. A new PDF replaces the previous one. The PC and tablet have separate browser storage. Keep your original scores.
+- The browser keeps imported scores in its 📚 Library (IndexedDB). The server caches readings in `server/cache`. The PC and tablet have separate browser storage. Keep your original scores.
 - Use trusted files on a private network. The desktop server listens on loopback by default. This is a local practice app, not a public hosting service.
 
 ## Source layout
@@ -50,4 +54,4 @@ The basic app uses the Python standard library and bundled browser libraries. It
 
 ## Third-party components
 
-The browser bundles [PDF.js](https://github.com/mozilla/pdf.js) 5.4.624 ([Apache 2.0](web/LICENSE)) and [abcjs](https://github.com/paulrosen/abcjs) 6.5.2 ([MIT](web/abcjs-license.md)). Audiveris, Ollama, model weights and Android build tools are installed separately. Their respective licenses apply.
+Piano playback uses the [Salamander Grand Piano](https://archive.org/details/SalamanderGrandPianoV3) samples by Alexander Holm (CC BY 3.0) in `web/piano`. The browser bundles [PDF.js](https://github.com/mozilla/pdf.js) 5.4.624 ([Apache 2.0](web/LICENSE)) and [abcjs](https://github.com/paulrosen/abcjs) 6.5.2 ([MIT](web/abcjs-license.md)). Audiveris, Ollama, model weights and Android build tools are installed separately. Their respective licenses apply.

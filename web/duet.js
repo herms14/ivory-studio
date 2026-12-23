@@ -117,48 +117,21 @@ function playDuet() {
   commitViolinTempo();
   demo(split);
 }
-function beginDuet(events, audio, unit) {
+function beginDuet(events, audio, unit, lead) {
   let bus = audio.createGain();
   bus.gain.value = +$("violinVol").value / 100;
   bus.connect(audio.destination);
-  let [num, den] = (events.slice(lo, end).find((e) => e.meter)?.meter || "4/4")
-    .split("/")
-    .map(Number);
-  if (
-    !Number.isInteger(num) ||
-    num < 1 ||
-    num > 16 ||
-    ![2, 4, 8, 16].includes(den)
-  ) {
-    num = 4;
-    den = 4;
-  }
-  let compound = den === 8 && num % 3 === 0 && num >= 6,
-    pulse = ((unit * 4) / den) * (compound ? 3 : 1),
-    count = num / (compound ? 3 : 1);
-  let start = audio.currentTime + 0.12 + count * pulse;
   let d = {
     events,
     bus,
-    start,
-    pulse,
-    count,
+    start: lead.start,
+    pulse: lead.pulse,
+    count: lead.count,
     played: 0,
     attempts: 0,
     targets: [],
     unit,
   };
-  for (let i = 0; i < count; i++) {
-    let t = start - (count - i) * pulse,
-      o = audio.createOscillator(),
-      g = audio.createGain();
-    o.frequency.value = i ? 740 : 1100;
-    g.gain.setValueAtTime(0.09, t);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
-    o.connect(g).connect(audio.destination);
-    o.start(t);
-    o.stop(t + 0.08);
-  }
   let t = 0;
   for (let e of events.slice(lo, end)) {
     for (let n of e.keys) d.targets.push({ n, t });

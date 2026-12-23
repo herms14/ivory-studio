@@ -102,6 +102,8 @@ The script creates a signed **build/Ivory-Connect.apk** and verifies its signatu
 4. Open **Ivory Connect** and enter the eight digits within five minutes. The code allows five attempts. Pairing another tablet replaces the previous session.
 5. Connect your piano to the tablet with a USB data cable or OTG adapter. Import the sheet on the tablet. The desktop and tablet do not automatically sync saved songs.
 
+Behind a reverse proxy, also set `IVORY_PROXY_IP` (the proxy's address) and `IVORY_PROXY_HOST` (the host name it forwards) so the tablet port accepts that host name.
+
 Restarting the host clears the session. Set IVORY_TABLET_IP again in a new terminal and pair again. To disable tablet access, omit the variable when starting the server. To disconnect a device, select **Disconnect tablet** on the PC.
 
 If the address changes or the two-year certificate expires, move just `.local/lan.key` and `.local/ivory.pem` to a secure backup location, rebuild with the new address, reinstall the APK and restart the host. Keep the APK signing files unchanged. The private certificate is trusted only by the companion. Do not bypass browser certificate warnings.
