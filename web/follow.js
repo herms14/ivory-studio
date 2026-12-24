@@ -168,6 +168,7 @@ function paint() {
     list = shownPages(),
     canvases = [$("score"), $("score2")];
   layer.replaceChildren();
+  if (typeof paintMemory === "function") paintMemory(list, canvases);
   let seen = new Set(),
     xs = [],
     ys = [];

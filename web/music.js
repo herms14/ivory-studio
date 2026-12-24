@@ -1,3 +1,5 @@
+// Matches READER in studio.py; PDFs read by an older reader are read again when opened.
+const READER = 5;
 let requestId = 0;
 // rec is the library record that receives the notes, even if another score is opened meanwhile.
 async function transcribe(data, rec, fresh = false) {
@@ -24,12 +26,23 @@ async function transcribe(data, rec, fresh = false) {
     rec.seq = result.seq;
     if (result.tempo) rec.bpm = Math.round(result.tempo);
     if (result.stats) rec.stats = result.stats;
+    rec.reader = result.reader;
     await saveSheet(rec);
     let skipped = result.stats?.skipped?.length
       ? " Page " +
         result.stats.skipped.join(", ") +
         " could not be read and was skipped."
       : "";
+    let unread = result.stats?.unread || [];
+    if (unread.length)
+      skipped +=
+        " Bar" +
+        (unread.length > 1 ? "s " : " ") +
+        unread.slice(0, 8).join(", ") +
+        (unread.length > 8 ? "…" : "") +
+        " could not be read and " +
+        (unread.length > 1 ? "play" : "plays") +
+        " as silence.";
     if (skipped) say(rec.name + " is ready." + skipped);
     if (!isPDF) {
       if (ticket === requestId) openSheet(rec);
@@ -71,6 +84,10 @@ async function recognize(fresh = false) {
     )
   )
     return;
+  if (rec.original) {
+    await transposePdf(rec, 0);
+    openSheet(rec);
+  }
   let bytes = await storage("readonly", (s) => s.get(rec.id));
   if (bytes) await transcribe(bytes, rec, fresh);
 }
@@ -125,6 +142,11 @@ function loadPiano() {
   );
 }
 function piano(audio, dest, n, t, d, vel = 0.75) {
+  if (
+    typeof pianoOut !== "undefined" &&
+    pianoOut.play(audio, dest, n, t, d, vel)
+  )
+    return true;
   let list = pianoSamples?.ready;
   if (!list) return false;
   let k = Math.max(0, Math.min(29, Math.round((n - 21) / 3))),
@@ -204,8 +226,16 @@ function showCount(n) {
   let el = $("countdown");
   if (!el) return;
   el.hidden = !n;
+  el.classList.toggle("tap", n === "Tap");
   if (n && el.textContent !== String(n)) el.textContent = n;
 }
+// iPad Safari only lets audio start inside a tap. If the clock stalls, any tap or key press restarts it.
+function wakeAudio() {
+  if (ctx && ctx.state !== "running" && ctx.state !== "closed")
+    ctx.resume?.().catch?.(() => {});
+}
+for (let type of ["pointerdown", "touchend", "keydown"])
+  addEventListener(type, wakeAudio, { capture: true, passive: true });
 // Playing always goes full screen: the sheet-only view for PDFs, otherwise the whole page.
 function goFull() {
   if (!$("pdf").hidden) {
@@ -219,23 +249,81 @@ function goFull() {
       go.call(el)?.catch?.(() => {});
     } catch {}
 }
+// Pause keeps the place in the music; Start always goes back to the beginning.
+let paused = null,
+  playClock = null;
+function playButtons(state) {
+  face(
+    "play",
+    state === "playing" ? "pause" : "play",
+    state === "playing" ? "Pause" : state === "paused" ? "Resume" : "Listen",
+  );
+  face(
+    "focusStop",
+    state === "paused" ? "play" : "pause",
+    state === "paused" ? "Resume" : "Pause",
+  );
+  document.body?.classList.toggle("paused", state === "paused");
+}
+function pausePlay() {
+  if (!playing) return;
+  if (typeof flow !== "undefined" && flow.on) {
+    stopPlay();
+    render();
+    return;
+  }
+  let c = playClock,
+    where = {
+      beat: c ? Math.max(c.from, ctx.currentTime - c.start) / c.unit : 0,
+      lo,
+      end,
+      seq,
+      duet: !!duet,
+      at,
+    };
+  stopPlay();
+  paused = where;
+  at = where.at;
+  playButtons("paused");
+  say(
+    "Paused" +
+      (seq[at]?.measure ? " at bar " + seq[at].measure : "") +
+      ". Resume carries on from here; Start begins again.",
+  );
+  render();
+}
+function restartPlay() {
+  if (typeof flow !== "undefined" && (flow.on || flow.again) && !duet) {
+    beginFlow(flow.how);
+    return;
+  }
+  let wasDuet = duet || paused?.duet;
+  if (playing) stopPlay();
+  paused = null;
+  wasDuet ? playDuet() : demo();
+}
 function demo(split = null) {
   if (playing) {
-    stopPlay();
-    say("Your turn.");
-    render();
-    skip();
+    pausePlay();
     return;
   }
   if (!seq.length) return;
+  let resume =
+    paused &&
+    paused.seq === seq &&
+    paused.lo === lo &&
+    paused.end === end &&
+    paused.duet === !!split
+      ? paused.beat
+      : 0;
   stopPlay();
-  goFull();
   ctx = new AudioContext();
-  ctx.resume();
+  ctx.resume?.().catch?.(() => {});
+  goFull();
   playing = true;
   got.clear();
   at = lo;
-  $("play").textContent = "■ Stop";
+  playButtons("playing");
   document.body?.classList.add("playing");
   let audio = ctx,
     unit = ms(split ? "violinBpm" : "bpm") / 1000,
@@ -247,11 +335,14 @@ function demo(split = null) {
     queue.push({ i, t: total });
     total += seq[i].beats * unit;
   }
+  let from = Math.min(resume * unit, total);
   let bandTick = split ? () => {} : setupBand(audio, unit);
+  // Resuming shifts the clock back so the music carries on from the pause after the countdown.
   let lead = countIn(audio, unit),
-    start = lead.start;
+    start = lead.start - from;
   if (split) {
-    duet = beginDuet(split, audio, unit, lead);
+    duet = beginDuet(split, audio, unit, { ...lead, start });
+    duet.targets = duet.targets.filter((k) => k.t >= from - 0.1);
     render();
   }
   let until = 0;
@@ -265,18 +356,48 @@ function demo(split = null) {
     );
     q.until = until;
   }
+  if (from > 0) {
+    while (idx < queue.length && queue[idx].t < from - 0.001) {
+      // Notes struck before the pause point that are still held sound again for what remains.
+      let { i, t } = queue[idx++],
+        e = seq[i];
+      if (!split)
+        for (let note of saxAudio(i, e)) {
+          let left = t + note.length * unit - from;
+          if (left > 0.05)
+            voice(note.n, start + from, Math.min(left, total - from));
+        }
+    }
+    shown = idx - 1;
+    at = queue[Math.max(0, shown)]?.i ?? lo;
+    render();
+  }
+  playClock = { start, unit, from };
+  let clock = -1,
+    moved = performance.now();
   function tick() {
     if (!playing || ctx !== audio) return;
+    let now = performance.now();
+    if (audio.currentTime !== clock && audio.state === "running") {
+      clock = audio.currentTime;
+      moved = now;
+    } else if (now - moved > 1200) {
+      wakeAudio();
+      showCount("Tap");
+      say("Tap anywhere to start the sound.");
+      timer = setTimeout(tick, 60);
+      return;
+    }
     let time = audio.currentTime - start;
-    if (time < 0) {
-      let n = Math.ceil(-time);
+    if (time < from) {
+      let n = Math.min(LEAD, Math.ceil(from - time));
       showCount(n);
-      say("Starting in " + n + "…");
-    } else if (shown < 0 && !$("countdown")?.hidden) {
+      say((from ? "Resuming in " : "Starting in ") + n + "…");
+    } else if (!$("countdown")?.hidden) {
       showCount(0);
       say(
         duet
-          ? "Play the piano notes in gold. Listen for the violin."
+          ? "Play the amber piano notes. Listen for the violin."
           : "Listen for the held notes. The next key can start while another still sounds.",
       );
     }
@@ -295,6 +416,8 @@ function demo(split = null) {
       time -= total;
       idx = 0;
       shown = -1;
+      from = 0;
+      playClock = { start, unit, from };
       if (duet) {
         duet.start = start;
         duet.played = duet.attempts = 0;

@@ -119,9 +119,9 @@ async function migrate() {
 function sheetOptions() {
   let o = $("piece").options;
   o[5].hidden = !sheet;
-  o[5].textContent = sheet ? "📄 " + sheet.name : "My PDF";
+  o[5].textContent = sheet ? sheet.name : "My PDF";
   o[6].hidden = !xmlSheet;
-  o[6].textContent = xmlSheet ? "🎼 " + xmlSheet.name : "MusicXML";
+  o[6].textContent = xmlSheet ? xmlSheet.name : "MusicXML";
 }
 function openSheet(rec) {
   stopPlay();
@@ -161,8 +161,13 @@ async function loadFile(bytes, name) {
       };
       await storage("readwrite", (s) => s.put(rec), "sheets");
     }
-    doc = next;
-    docId = id;
+    if (rec.shift) {
+      doc = null;
+      docId = null;
+    } else {
+      doc = next;
+      docId = id;
+    }
     $("follow").checked = true;
     openSheet(rec);
     if (rec.seq?.length)
@@ -182,7 +187,8 @@ async function showLibrary() {
     list = db ? await storage("readonly", (s) => s.getAll(), "sheets") : [];
   box.replaceChildren();
   if (!list.length)
-    box.textContent = "No saved scores yet. Import a PDF or MusicXML file.";
+    box.textContent =
+      "No saved scores yet. Import a PDF, open a MusicXML file or record some music.";
   for (let rec of list.sort(
     (a, b) => (b.opened || b.added) - (a.opened || a.added),
   )) {
@@ -194,10 +200,12 @@ async function showLibrary() {
     let when = new Date(rec.opened || rec.added).toLocaleDateString();
     info.append(
       name,
-      " · " +
+      (rec.take ? "Heard from a recording · " : "") +
         (rec.kind === "pdf"
           ? rec.pages + " page" + (rec.pages === 1 ? "" : "s")
-          : "MusicXML") +
+          : rec.take
+            ? "no sheet music yet"
+            : "MusicXML") +
         " · " +
         (rec.seq?.length
           ? rec.seq.length + " steps ready"
@@ -208,11 +216,18 @@ async function showLibrary() {
     let open = document.createElement("button"),
       rename = document.createElement("button"),
       remove = document.createElement("button");
-    open.className = "green";
+    open.className = "solid";
     open.textContent = "Open";
+    rename.className = remove.className = "quiet";
     rename.textContent = "Rename";
     remove.textContent = "Delete";
-    open.onclick = () => {
+    open.onclick = async () => {
+      open.disabled = true;
+      if (typeof freshen === "function" && (await freshen(rec)))
+        setTimeout(
+          () => say("The sheet music of this recording was improved."),
+          300,
+        );
       $("libraryBox").close();
       if (rec.kind === "pdf" && docId !== rec.id) {
         doc = null;
@@ -225,6 +240,8 @@ async function showLibrary() {
       if (!n?.trim()) return;
       rec.name = title(n);
       saveSheet(rec);
+      if (rec.take && rec.kind === "pdf") makeSheet(rec).catch(() => {});
+      else if (rec.original) transposePdf(rec, rec.shift).catch(() => {});
       for (let r of [sheet, xmlSheet]) if (r?.id === rec.id) r.name = rec.name;
       sheetOptions();
       showLibrary();
@@ -238,6 +255,7 @@ async function showLibrary() {
         return;
       await storage("readwrite", (s) => s.delete(rec.id), "sheets");
       await storage("readwrite", (s) => s.delete(rec.id));
+      await storage("readwrite", (s) => s.delete(rec.id + ":original"));
       let shown = $("piece").selectedIndex;
       if (sheet?.id === rec.id) {
         sheet = null;
@@ -256,12 +274,21 @@ async function showLibrary() {
       }
       showLibrary();
     };
-    row.append(info, open, rename, remove);
+    row.append(info, open);
+    if (rec.take && rec.seq?.length) {
+      let pdf = document.createElement("button");
+      pdf.className = "savePdf";
+      pdf.textContent = "Save PDF";
+      pdf.onclick = () => exportPdf(rec, pdf);
+      row.append(pdf);
+    }
+    row.append(rename, remove);
     box.append(row);
   }
   if (!$("libraryBox").open) $("libraryBox").showModal();
 }
 function bindMidi() {
+  if (typeof pianoOut !== "undefined") pianoOut.refresh();
   let inputs = Array.from(access.inputs.values()).filter(
     (i) => i.state === "connected",
   );
@@ -279,13 +306,21 @@ function bindMidi() {
         if (down && !was) cueTrigger(data[1] === 67 ? "soft" : "middle");
         return;
       }
+      if (type === 176 && data[1] === 64 && typeof flowPedal === "function")
+        flowPedal(data[2] >= 64);
+      if (
+        (type === 128 || (type === 144 && !data[2])) &&
+        typeof flowRelease === "function"
+      )
+        flowRelease(data[1]);
       if (type === 144 && data[2]) {
         if (
           (data[1] === 21 || data[1] === 108) &&
           cueTrigger(data[1] === 21 ? "a0" : "c8")
         )
           return;
-        hit(data[1], true);
+        if (typeof pianoOut !== "undefined" && pianoOut.echo(data[1])) return;
+        hit(data[1], true, data[2]);
       }
     };
 }

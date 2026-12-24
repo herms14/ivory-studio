@@ -48,6 +48,15 @@ let seq = [],
   loading = false;
 function statusMidi(s) {
   $("midi").textContent = s;
+  $("midi").dataset.on = s.startsWith("MIDI ·") ? "1" : "";
+}
+// A button's words and its icon change together.
+function face(id, icon, text) {
+  let b = $(id);
+  if (b) {
+    b.textContent = text;
+    b.dataset.icon = icon;
+  }
 }
 function say(s) {
   $("feedback").textContent = s;
@@ -119,6 +128,7 @@ function loadPiece() {
   }
   reset();
   restoreEntry();
+  if (typeof flowPiece === "function") flowPiece();
   if (i === 5) {
     pages = sheet.pages;
     pg = Math.min(sheet.page || 0, pages - 1);
@@ -138,6 +148,10 @@ function loadPiece() {
     loading = true;
     Bridge.page(pg);
     if (!seq.length) recognize();
+    else if (sheet.kind === "pdf" && (sheet.reader || 0) < READER) {
+      say("Improved note reading is available. Reading this score again…");
+      recognize();
+    }
   }
 }
 function edit() {
@@ -189,10 +203,14 @@ function range() {
   } else say("Choose a range within the piece.");
 }
 function stopPlay() {
+  if (typeof pianoOut !== "undefined") pianoOut.stop();
+  if (typeof endFlow === "function") endFlow();
   endDuet();
   clearTimeout(timer);
   playing = false;
-  $("play").textContent = "▶ Listen";
+  paused = null;
+  playClock = null;
+  playButtons("idle");
   if (ctx && ctx.state !== "closed") {
     ctx.close();
     ctx = null;
@@ -219,7 +237,7 @@ function reset() {
   got.clear();
   say(
     seq.length
-      ? "Follow the gold keys at your own pace. Listen first or start playing."
+      ? "Follow the amber keys at your own pace. Listen first or start playing."
       : "Use Read full score or enter notes in Edit notes.",
   );
   render();
@@ -231,14 +249,14 @@ function render() {
   let e = at < end ? visible[at] : null;
   $("theory").textContent = explain(e);
   $("caption").textContent = duet
-    ? "YOUR PIANO PART"
+    ? "Your piano part"
     : playing
-      ? "LISTENING"
+      ? "Listening"
       : e
-        ? "PLAY NEXT"
+        ? "Play next"
         : seq.length
-          ? "FINISHED"
-          : "SCORE";
+          ? "Finished"
+          : "Score";
   $("goal").textContent = e
     ? duet && !e.keys.length
       ? "Hold / rest"
@@ -293,6 +311,7 @@ function render() {
   }
   draw();
   refreshSax();
+  if (typeof flowSync === "function") flowSync();
 }
 function tone(n, d = 0.55) {
   ctx = ctx || new AudioContext();
@@ -339,7 +358,11 @@ function skip() {
       skip();
     }, ms() * seq[at].beats);
 }
-function hit(n, midi) {
+function hit(n, midi, vel = 84) {
+  if (typeof flow !== "undefined" && flow.on && !$("editor").open) {
+    flowNote(n, vel, midi);
+    return;
+  }
   if ($("editor").open && midi && $("capture").checked) {
     $("field").value = ($("field").value.trim() + " " + nameOf(n)).trim();
     $("field").scrollTop = $("field").scrollHeight;
@@ -396,6 +419,9 @@ if (localStorage.layout) $("layout").value = localStorage.layout;
 $("band").oninput = $("band").onchange = updateMix;
 restoreMix();
 loadPiano();
+loadGuitar();
+loadStrings();
 syncViolinTempo();
+if (typeof initFlow === "function") initFlow();
 loadPiece();
 initBrowser();

@@ -17,6 +17,25 @@ lock = threading.Lock()
 from positions import locate, readbook
 
 TIE_SLACK = F(1, 16)
+TYPES = dict(
+    maxima=32,
+    long=16,
+    breve=8,
+    whole=4,
+    half=2,
+    quarter=1,
+    eighth=F(1, 2),
+    **{"16th": F(1, 4), "32nd": F(1, 8), "64th": F(1, 16)},
+)
+
+
+# Audiveris writes <divisions>0</divisions> for a page holding only whole notes, so the length
+# then comes from the note type and its dots.
+def length(a, divs):
+    if divs:
+        return F(a.findtext("duration", "0")) / divs
+    d = TYPES.get(a.findtext("type", ""), 0)
+    return d * (2 - F(1, 2 ** len(a.findall("dot"))))
 
 
 # A tied continuation joins the held note even when OMR renumbers the voice or staff at a
@@ -71,10 +90,12 @@ def score(data, bars=(), onsets=None):
     meter = {}
     fifths = {}
     tempo = None
+    empty = []
     master = max(parts, key=len)
     maps = [{m.get("number"): m for m in p} for p in parts]
     for j, main in enumerate(master):
         finish = base
+        heard = False
         for pi, p in enumerate(parts):
             m = maps[pi].get(main.get("number")) if len(p) != len(master) else p[j]
             if m is None:
@@ -97,9 +118,11 @@ def score(data, bars=(), onsets=None):
                         tempo = float(snd.get("tempo"))
                 if a.tag not in ("backup", "forward", "note"):
                     continue
-                d = F(a.findtext("duration", "0")) / div.get(pi, div.get(0, 1))
+                heard = True
+                d = length(a, div.get(pi, div.get(0, 1)))
+                # Without divisions a backup has no length; it returns to the bar start for the next staff.
                 if a.tag == "backup":
-                    pos -= d
+                    pos = pos - d if div.get(pi, div.get(0, 1)) else base
                     continue
                 if a.tag == "forward":
                     pos += d
@@ -170,6 +193,10 @@ def score(data, bars=(), onsets=None):
                         + a.findtext("type", "note"),
                     )
                     e["notes"].append(note)
+                if a.get("id"):
+                    note.setdefault("ids", []).append(
+                        [a.get("id"), round(note["length"] - float(d), 6), float(d)]
+                    )
                 if onsets is not None:
                     onsets.setdefault(j, set()).add(last - base)
                 loc = locate(bars, j, last - base, key[1])
@@ -182,6 +209,15 @@ def score(data, bars=(), onsets=None):
                 for kind, num in slurs:
                     if kind == "start":
                         slurred[(pi, num)] = (last + d, n, note)
+        # OMR sometimes leaves a bar blank (a rolled final chord, for example). It still lasts a full
+        # bar, so the music keeps step with the sheet and the bar can be reported as unread.
+        if not heard:
+            num, _, den = (meter.get(0) or "4/4").partition("/")
+            try:
+                finish = base + F(4 * int(num), int(den))
+            except (ValueError, ZeroDivisionError):
+                finish = base + 4
+            empty.append(main.get("number", str(j + 1)))
         base = finish
     if not events:
         raise ValueError()
@@ -190,7 +226,9 @@ def score(data, bars=(), onsets=None):
     times = sorted(events)
     for t, u in zip(times, times[1:] + [base]):
         events[t]["beats"] = float(u - t)
-    return dict(seq=[events[t] for t in times], tempo=tempo, count=len(master))
+    return dict(
+        seq=[events[t] for t in times], tempo=tempo, count=len(master), empty=empty
+    )
 
 
 CACHE = ROOT / "cache"
@@ -198,6 +236,29 @@ CACHE = ROOT / "cache"
 JOB = dict(state="idle")
 HISTORY = collections.deque(maxlen=12)
 LINE = re.compile(r"(INFO|WARN|ERROR)\s+\[music(?:#(\d+))?\]\s+(\w+)\s+\d+\s*\|\s*(.*)")
+# At the default 300 DPI Audiveris misses most whole notes in MuseScore engravings.
+DPI = 400
+# Raise when reading changes so saved scores are read again.
+READER = 5
+
+
+# The scanned score itself is kept beside the notes, so it can be printed again in another key.
+def bookfile(data):
+    return CACHE / (hashlib.sha256(data).hexdigest() + ".v" + str(READER) + ".zip")
+
+
+def keepbooks(data, books):
+    with zipfile.ZipFile(bookfile(data), "w") as z:
+        for i, b in enumerate(books):
+            z.writestr(f"{i:03d}.musicxml", b)
+
+
+def scanned(data):
+    # Scores read before this was kept are read once more.
+    if not bookfile(data).exists():
+        convert(data, True)
+    with zipfile.ZipFile(bookfile(data)) as z:
+        return [z.read(n) for n in sorted(z.namelist())]
 
 
 def audiveris(pdf, out, sheets=()):
@@ -207,6 +268,8 @@ def audiveris(pdf, out, sheets=()):
             str(AUDIVERIS),
             "-batch",
             "-export",
+            "-constant",
+            "org.audiveris.omr.image.ImageLoading.pdfResolution=" + str(DPI),
             "-output",
             str(out),
             *(["-sheets", *sheets] if sheets else []),
@@ -244,6 +307,40 @@ def audiveris(pdf, out, sheets=()):
     return "\n".join(lines)
 
 
+def widen(src, dst, pages):
+    try:
+        import pymupdf
+    except ImportError:
+        return False
+    changed = False
+    with pymupdf.open(src) as doc:
+        for n in pages:
+            page = doc[n - 1]
+            right = page.rect.width * 0.93
+            lines = {}
+            for d in page.get_drawings():
+                for it in d["items"]:
+                    if (
+                        it[0] == "l"
+                        and abs(it[1].y - it[2].y) < 0.5
+                        and abs(it[2].x - it[1].x) > 15
+                    ):
+                        y = round(it[1].y, 1)
+                        x = max(it[1].x, it[2].x)
+                        lines[y] = (
+                            max(x, lines.get(y, (0,))[0]),
+                            d.get("width") or 0.5,
+                        )
+            # Staff lines come in fives; extend only staves that stop well short of the right margin.
+            for y, (x, w) in lines.items():
+                if x < right * 0.6:
+                    page.draw_line((x, y), (right, y), width=w)
+                    changed = True
+        if changed:
+            doc.save(dst)
+    return changed
+
+
 # Audiveris takes minutes, so each PDF's result is kept by content hash. fresh=True reads it again.
 def convert(data, fresh=False):
     started = time.time()
@@ -251,6 +348,7 @@ def convert(data, fresh=False):
         result = score(data)
         result["stats"] = dict(
             engine="MusicXML parser",
+            unread=result.pop("empty", []),
             seconds=round(time.time() - started, 2),
             steps=len(result["seq"]),
             notes=sum(len(e["notes"]) for e in result["seq"]),
@@ -258,11 +356,12 @@ def convert(data, fresh=False):
         )
         HISTORY.append(dict(result["stats"], at=time.time()))
         return result
-    saved = CACHE / (hashlib.sha256(data).hexdigest() + ".json")
+    saved = CACHE / (hashlib.sha256(data).hexdigest() + ".v" + str(READER) + ".json")
     if saved.exists() and not fresh:
         try:
             result = json.loads(saved.read_text(encoding="utf-8"))
             result["stats"] = dict(result.get("stats", {}), cached=True)
+            result["reader"] = READER
             HISTORY.append(
                 dict(
                     result["stats"],
@@ -300,20 +399,46 @@ def convert(data, fresh=False):
                 }
             )
             skipped = []
-            if not any((path / "all").rglob("*.mxl")) and failed:
-                # Audiveris exports nothing when any page fails, so read again without the pages it could not read.
+            out = path / "all"
+            if not any(out.rglob("*.mxl")) and failed:
+                # Audiveris exports nothing when any page fails. A page it cannot find a system on usually holds
+                # one short closing line, so stretch its staff lines across the page and read again.
+                if widen(pdf, path / "wide.pdf", failed):
+                    JOB.update(
+                        state="retrying", skipped=failed, step="widening short staves"
+                    )
+                    log2 = audiveris(path / "wide.pdf", path / "wide")
+                    if any((path / "wide").rglob("*.mxl")):
+                        pdf, out, failed = path / "wide.pdf", path / "wide", []
+                    else:
+                        pdf = path / "wide.pdf"
+                        failed = (
+                            sorted(
+                                {
+                                    int(n)
+                                    for n in re.findall(
+                                        r"\[music#(\d+)\][^\r\n]*Error processing stub",
+                                        log2,
+                                    )
+                                }
+                            )
+                            or failed
+                        )
+                    log += log2
+                # Read again without the pages it still could not read.
                 good = [str(n) for n in range(1, pages + 1) if n not in failed]
-                if good:
+                if failed and good:
                     skipped = failed
+                    out = path / "retry"
                     JOB.update(state="retrying", skipped=failed)
-                    log += audiveris(pdf, path / "retry", good)
-            out = path / ("retry" if skipped else "all")
+                    log += audiveris(pdf, out, good)
             if not any(out.rglob("*.mxl")):
                 raise ValueError(
                     "Audiveris could not read "
                     + ("page " + ", ".join(map(str, failed)) if failed else "this PDF")
                 )
             result = readbook(out, score)
+            books = result.pop("books")
             result["stats"] = dict(
                 engine="Audiveris",
                 pages=pages,
@@ -321,6 +446,7 @@ def convert(data, fresh=False):
                 seconds=round(time.time() - started, 1),
                 cached=False,
                 read=pages - len(skipped),
+                unread=result.pop("empty", []),
                 steps=len(result["seq"]),
                 notes=sum(len(e["notes"]) for e in result["seq"]),
                 lines=JOB.get("lines", 0),
@@ -328,11 +454,13 @@ def convert(data, fresh=False):
     except Exception as e:
         JOB.update(state="failed", error=str(e)[:200], finished=time.time())
         raise
+    result["reader"] = READER
     JOB.update(state="done", finished=time.time())
     HISTORY.append(dict(result["stats"], at=time.time()))
     try:
         CACHE.mkdir(exist_ok=True)
         saved.write_text(json.dumps(result), encoding="utf-8")
+        keepbooks(data, books)
     except OSError:
         pass
     return result
@@ -343,9 +471,11 @@ class Server(SimpleHTTPRequestHandler):
         super().__init__(*args, directory=str(WEB))
 
     def guess_type(self, path):
-        if path.endswith((".mjs", ".js")):
-            return "text/javascript"
-        return super().guess_type(path)
+        return (
+            "text/javascript"
+            if path.endswith((".mjs", ".js"))
+            else super().guess_type(path)
+        )
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")

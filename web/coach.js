@@ -57,6 +57,7 @@ function excerpt() {
       ", retries " +
       wrong +
       ". Concert pitches. ♩ means quarter beats.\n" +
+      (typeof takeFacts === "function" ? takeFacts() : "") +
       data,
   };
 }
@@ -136,7 +137,7 @@ async function pairTablet(disconnect = false) {
       " in Ivory Studio on your tablet within five minutes.";
 }
 addEventListener("DOMContentLoaded", () => {
-  $("pairTools").hidden = true;
+  $("pairTools").hidden = location.hostname !== "127.0.0.1";
   $("localCoach").ontoggle = () => {
     if ($("localCoach").open) checkLocal();
   };

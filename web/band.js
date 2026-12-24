@@ -425,6 +425,36 @@ function guitarVoicing(chord, kind, top) {
   while (v.length > 4 && v.at(-1) > Math.max(top, 64)) v = v.slice(0, -1);
   return v;
 }
+// The alto voice on the top string, over a grip of chord tones that sits at least a minor third
+// below it: root in the bass, at most five strings.
+function altoVoicing(chord, alto) {
+  let a = alto;
+  while (a < 55) a += 12;
+  while (a > 79) a -= 12;
+  let [third, fifth] = intervals(chord),
+    grip = (guitarShape(chord) || []).filter((n) => n <= a - 3);
+  if (grip.length < 2) {
+    let r = rootIn(chord.root, 40);
+    grip = [r, r + fifth, r + 12, r + 12 + third].filter((n) => n <= a - 3);
+  }
+  return [...grip.slice(0, 5), a];
+}
+// The alto line: a second voice in the upper staff when the score has one, otherwise the highest
+// harmony note under the melody.
+function altoAt(info, pos, altoLine) {
+  let on = info.notes.filter(
+    (n) => n.start <= pos + 0.001 && n.end > pos + 0.001,
+  );
+  let lead = Math.max(...on.filter((n) => n.lead).map((n) => n.n), -1);
+  if (altoLine) {
+    let v = on.filter((n) => n.line === altoLine && !n.lead);
+    if (v.length) return Math.max(...v.map((n) => n.n));
+  }
+  let under = on
+    .filter((n) => !n.lead && n.n >= 53 && (lead < 0 || n.n < lead))
+    .map((n) => n.n);
+  return under.length ? Math.max(...under) : null;
+}
 function strikes(pattern, info, a, b) {
   let out = [],
     step = info.pulse / info.sub;
@@ -468,6 +498,7 @@ function arrangeBand(events, first, last, melodyLine = "", opts = {}) {
         start: t,
         end: t + v.length,
         n: v.n,
+        line: v.line,
         lead: v.n === selected || (!melodyLine && v.n === top),
       });
     t += e.beats;
@@ -530,13 +561,49 @@ function arrangeBand(events, first, last, melodyLine = "", opts = {}) {
         chord,
         top: lead.length ? Math.min(...lead) - 2 : 76,
         no,
+        notes: opts.top === "alto" ? active.slice() : [],
       });
     }
   }
+  // Strings can carry the soprano: the highest treble note at each attack, held until the next one.
+  // A lower inner-voice note under a held soprano note is left to the piano.
+  if (opts.strings !== "pads") {
+    let treble = notes.filter((v) => !v.line || /staff 1 \//.test(v.line)),
+      cur = null;
+    for (let k = 0; k < treble.length;) {
+      let s = treble[k].start,
+        top = treble[k];
+      while (k < treble.length && Math.abs(treble[k].start - s) < 1e-6) {
+        if (treble[k].n > top.n) top = treble[k];
+        k++;
+      }
+      if (cur && cur.end > s + 1e-6 && top.n < cur.n) continue;
+      // Short gaps are bowed through so the line stays singing.
+      if (cur && cur.end < s + 0.26) cur.end = s;
+      cur = { t: s, end: top.end, n: top.n };
+      if (s >= a - 1e-6 && s < b - 1e-6) plan.push(cur);
+    }
+    for (let m of plan)
+      if (m.end != null) {
+        m.kind = "melody";
+        m.d = Math.min(m.end, b) - m.t;
+        m.t -= a;
+        delete m.end;
+      }
+  }
+  if (opts.strings === "melody") plan = plan.filter((e) => e.kind !== "pad");
   let count = 0,
     crash = true,
     low = 40,
-    extra = [];
+    extra = [],
+    altoLine = null;
+  if (opts.top === "alto") {
+    let lines = {};
+    for (let n of notes)
+      if (n.line && /staff 1 \/ voice 2$/.test(n.line) && !n.lead)
+        lines[n.line] = (lines[n.line] || 0) + 1;
+    altoLine = Object.keys(lines).find((k) => lines[k] >= 8) || null;
+  }
   for (let [r, info] of bars.entries()) {
     let full = info.x >= a - 0.0001 && info.edge - info.x >= info.len - 0.0001;
     let fill =
@@ -666,11 +733,14 @@ function arrangeBand(events, first, last, melodyLine = "", opts = {}) {
           : STRUM[opts.style] ||
             (info.sub === 3 ? STRUM.triplet : STRUM.straight);
     for (let p of strikes(lineFor(guitarLine, info, "-"), info, a, b)) {
+      let alto =
+          opts.top === "alto" && !finger ? altoAt(info, p.pos, altoLine) : null,
+        keys = alto != null ? altoVoicing(chord, alto) : voice;
       let e = {
         kind: "guitar",
         t: p.pos - a,
         d: p.len,
-        keys: voice,
+        keys,
         dir: 1,
         vel: 0.8,
         mute: false,
@@ -680,7 +750,7 @@ function arrangeBand(events, first, last, melodyLine = "", opts = {}) {
         e.vel = 0.62;
         e.d = Math.min(Math.min(info.edge, b) - p.pos, 2 * info.pulse);
       } else if (p.c === "U" || p.c === "u") {
-        e.keys = voice.slice(-4).reverse();
+        e.keys = keys.slice(-4).reverse();
         e.dir = -1;
         e.vel = p.c === "U" ? 0.6 : 0.45;
       } else if (p.c === "M") {
@@ -726,6 +796,10 @@ function bandOptions() {
     guitar: ["groove", "finger"].includes($("guitarPart")?.value)
       ? $("guitarPart").value
       : "strum",
+    top: $("guitarTop")?.value === "alto" ? "alto" : "chord",
+    strings: ["melody", "pads"].includes($("stringsPart")?.value)
+      ? $("stringsPart").value
+      : "both",
   };
 }
 // Which tracks hold back, and whether they enter at a bar or on a cue while playing.
@@ -733,9 +807,14 @@ function entranceOptions() {
   let mode = ["bar", "cue"].includes($("enterMode")?.value)
     ? $("enterMode").value
     : "start";
+  let num = (id) => Math.max(0, Math.round(Number($(id)?.value) || 0));
   return {
     mode,
     bar: Math.max(0, Math.round(Number($("enterBar")?.value) || 1)),
+    solo: $("soloMode")?.value === "bar",
+    soloBar: num("soloBar") || 1,
+    soloBack: num("soloBack"),
+    strBar: num("stringsBar"),
     waits: new Set(
       Object.keys(WAITS).filter((id) => $(WAITS[id])?.checked === true),
     ),
@@ -762,6 +841,12 @@ function restoreEntry() {
   } catch {}
   $("enterMode").value = ["bar", "cue"].includes(s.mode) ? s.mode : "start";
   $("enterBar").value = s.bar || 1;
+  if ($("soloMode")) {
+    $("soloMode").value = s.solo ? "bar" : "none";
+    $("soloBar").value = s.solo || 1;
+    $("soloBack").value = s.back || "";
+  }
+  if ($("stringsBar")) $("stringsBar").value = s.strings || "";
   entryFor = entryKey();
   updateMix();
 }
@@ -774,11 +859,29 @@ function entryHere() {
   $("enterMode").value = "bar";
   updateMix();
 }
+function currentBar() {
+  if (!seq.length) return 1;
+  let t = seq.slice(0, at).reduce((s, e) => s + e.beats, 0),
+    bars = arrangeBand(seq, 0, seq.length, "", bandOptions()).bars;
+  return bars.filter((b) => b.t <= t + 0.0001).at(-1)?.no ?? 1;
+}
+function stringsHere() {
+  $("stringsBar").value = currentBar();
+  if (!$("strings").checked) $("strings").checked = true;
+  updateMix();
+}
+function soloHere() {
+  $("soloBar").value = currentBar();
+  $("soloMode").value = "bar";
+  updateMix();
+}
 function updateMix() {
   let saved = {
     groove: $("groove").value,
     fills: $("fills").value,
     guitarPart: $("guitarPart")?.value,
+    guitarTop: $("guitarTop")?.value,
+    stringsPart: $("stringsPart")?.value,
     cueWith: $("cueWith")?.value,
     waitClick: $("waitClick")?.checked,
   };
@@ -799,8 +902,13 @@ function updateMix() {
       saved.groove,
       saved.fills,
       saved.guitarPart,
+      saved.guitarTop,
+      saved.stringsPart,
+      o.strBar,
       o.mode,
       o.bar,
+      o.solo && o.soloBar,
+      o.solo && o.soloBack,
       [...o.waits],
       o.click,
     ].join("/");
@@ -810,22 +918,45 @@ function updateMix() {
   }
   if (mixRestored) localStorage.band = JSON.stringify(saved);
   if (entryFor && entryFor === entryKey())
-    localStorage[entryFor] = JSON.stringify({ mode: o.mode, bar: o.bar });
+    localStorage[entryFor] = JSON.stringify({
+      mode: o.mode,
+      bar: o.bar,
+      solo: o.solo ? o.soloBar : 0,
+      back: o.solo ? o.soloBack : 0,
+      strings: o.strBar,
+    });
   for (let id of ["enterBar", "enterHere"])
     if ($(id)?.style) $(id).style.display = o.mode === "bar" ? "" : "none";
+  if ($("soloBars")?.style) $("soloBars").style.display = o.solo ? "" : "none";
   $("bandStatus").textContent = TRACKS.some(
     (id) => $(id).checked && +$(id + "Vol").value,
   )
     ? ""
     : "All tracks muted";
+  let solo =
+    o.solo && o.waits.size
+      ? "Solo from bar " +
+        o.soloBar +
+        (o.soloBack > o.soloBar
+          ? ", band back at bar " + o.soloBack
+          : ", band stays out")
+      : "";
   if (!playing)
     cueStatus(
-      o.mode === "start" || !o.waits.size
-        ? ""
-        : o.mode === "bar"
-          ? "Band enters at bar " + o.bar
-          : "Band waits for your cue: " +
-            CUE_NAMES[$("cueWith")?.value || "any"],
+      [
+        o.mode === "start" || !o.waits.size
+          ? ""
+          : o.mode === "bar"
+            ? "Band enters at bar " + o.bar
+            : "Band waits for your cue: " +
+              CUE_NAMES[$("cueWith")?.value || "any"],
+        solo,
+        o.strBar > 1 && $("strings").checked
+          ? "Strings enter at bar " + o.strBar
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" · "),
     );
 }
 function cueStatus(text) {
@@ -843,6 +974,10 @@ function restoreMix() {
     if (s.fills != null) $("fills").value = s.fills;
     if (["groove", "strum", "finger"].includes(s.guitarPart))
       $("guitarPart").value = s.guitarPart;
+    if (["chord", "alto"].includes(s.guitarTop) && $("guitarTop"))
+      $("guitarTop").value = s.guitarTop;
+    if (["both", "melody", "pads"].includes(s.stringsPart) && $("stringsPart"))
+      $("stringsPart").value = s.stringsPart;
     if (s.cueWith && CUE_NAMES[s.cueWith]) $("cueWith").value = s.cueWith;
     if (s.waitClick != null) $("waitClick").checked = s.waitClick;
     for (let id in WAITS)
@@ -868,8 +1003,14 @@ globalThis.addEventListener?.("keydown", (e) => {
     return;
   if (cueTrigger("key")) e.preventDefault();
 });
+const trackOf = (kind) =>
+  kind === "pad" || kind === "melody"
+    ? "strings"
+    : kind === "drum"
+      ? "drums"
+      : kind;
 function trackOn(kind) {
-  let id = kind === "pad" ? "strings" : kind === "drum" ? "drums" : kind;
+  let id = trackOf(kind);
   return $(id).checked && Number($(id + "Vol").value) > 0;
 }
 // Instruments are rendered once into sample buffers so playback stays light on tablets.
@@ -1220,17 +1361,126 @@ const DRUM_MIX = {
   3: [0.65, -0.22],
 };
 let bandLive = null;
+// Acoustic steel-string guitar: FluidR3 GM (Frank Wen, CC-BY 3.0), sampled every two semitones
+// from E2; notes in between are pitch-shifted one semitone. Until they load, the synth plays.
+const NOTE_FILES = [
+  "C",
+  "Cs",
+  "D",
+  "Ds",
+  "E",
+  "F",
+  "Fs",
+  "G",
+  "Gs",
+  "A",
+  "As",
+  "B",
+];
+let guitarSamples = null,
+  GUITAR_LEVEL = 1.5,
+  STRINGS_LEVEL = 0.4;
+function loadGuitar() {
+  if (
+    guitarSamples ||
+    typeof OfflineAudioContext === "undefined" ||
+    typeof fetch === "undefined"
+  )
+    return;
+  let decoder = new OfflineAudioContext(2, 1, 44100),
+    files = [];
+  for (let n = 40; n <= 82; n += 2)
+    files.push(NOTE_FILES[n % 12] + (Math.floor(n / 12) - 1));
+  guitarSamples = Promise.all(
+    files.map((f) =>
+      fetch("guitar/" + f + ".mp3")
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(f)))
+        .then((b) => decoder.decodeAudioData(b)),
+    ),
+  );
+  guitarSamples.then(
+    (list) =>
+      (guitarSamples.ready = list.map((buffer) => {
+        let peak = 0;
+        for (let c = 0; c < buffer.numberOfChannels; c++)
+          for (let v of buffer.getChannelData(c))
+            peak = Math.max(peak, Math.abs(v));
+        return { buffer, gain: peak ? 0.8 / peak : 1 };
+      })),
+    () => (guitarSamples = null),
+  );
+}
+// Strings: FluidR3 GM string ensemble (CC-BY 3.0, Frank Wen) every three semitones from A1 to C7.
+// Each sample is about three seconds, so its middle is cross-faded into a seamless loop for long notes.
+let stringSamples = null;
+function loadStrings() {
+  if (
+    stringSamples ||
+    typeof OfflineAudioContext === "undefined" ||
+    typeof fetch === "undefined"
+  )
+    return;
+  let decoder = new OfflineAudioContext(2, 1, 44100),
+    files = [];
+  for (let n = 33; n <= 96; n += 3)
+    files.push(["C", "Ds", "Fs", "A"][(n % 12) / 3] + (Math.floor(n / 12) - 1));
+  stringSamples = Promise.all(
+    files.map((f) =>
+      fetch("strings/" + f + ".mp3")
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(f)))
+        .then((b) => decoder.decodeAudioData(b)),
+    ),
+  );
+  stringSamples.then(
+    (list) =>
+      (stringSamples.ready = list.map((buffer) => {
+        let sr = buffer.sampleRate,
+          A = Math.round(0.6 * sr),
+          S = Math.round(1.5 * sr),
+          F = Math.round(0.4 * sr);
+        let scale = Math.min(1, buffer.length / (A + S + F));
+        A = Math.floor(A * scale);
+        S = Math.floor(S * scale);
+        F = Math.floor(F * scale);
+        let out = decoder.createBuffer(buffer.numberOfChannels, A + S, sr),
+          sum = 0,
+          count = 0;
+        for (let c = 0; c < buffer.numberOfChannels; c++) {
+          let x = buffer.getChannelData(c),
+            y = x.slice(0, A + S);
+          for (let i = 0; i < F; i++) {
+            let w = i / F;
+            y[A + i] = x[A + i] * w + x[A + S + i] * (1 - w);
+          }
+          for (let i = A; i < A + S; i++) {
+            sum += y[i] * y[i];
+            count++;
+          }
+          out.getChannelData(c).set(y);
+        }
+        let rms = Math.sqrt(sum / Math.max(1, count));
+        return {
+          buffer: out,
+          gain: rms ? 0.12 / rms : 1,
+          loopStart: A / sr,
+          loopEnd: (A + S) / sr,
+        };
+      })),
+    () => (stringSamples = null),
+  );
+}
 function setupBand(audio, unit) {
   let master = audio.createDynamicsCompressor();
   master.threshold.value = -10;
   master.ratio.value = 5;
-  master.connect(audio.destination);
+  let feel = audio.createGain();
+  master.connect(feel).connect(audio.destination);
   let room = audio.createConvolver(),
     wet = audio.createGain();
   room.buffer = roomImpulse(audio);
   wet.gain.value = 0.22;
   room.connect(wet).connect(master);
-  mix = { audio };
+  mix = { audio, feel };
   for (let id of TRACKS) {
     let bus = audio.createGain();
     bus.gain.value = 0;
@@ -1275,6 +1525,14 @@ function setupBand(audio, unit) {
   let guitarOut = audio.createGain();
   guitarOut.gain.value = 4.5;
   guitarIn.connect(body).connect(air).connect(guitarOut).connect(mix.guitar);
+  // Sampled strings already carry their body; only rumble is trimmed.
+  let sampleIn = audio.createBiquadFilter();
+  sampleIn.type = "highpass";
+  sampleIn.frequency.value = 75;
+  sampleIn.Q.value = 0.6;
+  let sampleOut = audio.createGain();
+  sampleOut.gain.value = GUITAR_LEVEL;
+  sampleIn.connect(sampleOut).connect(mix.guitar);
   // Bass amp: trim rumble, a little low-end weight, less boxiness, gentle top roll-off and compression.
   let bassChain = [
     ["highpass", 38, 0.7, 0],
@@ -1399,12 +1657,45 @@ function setupBand(audio, unit) {
     g.source.playbackRate.setTargetAtTime(1, at, 0.045);
     lastBass = g;
   }
+  function sampled(note, at, gain, dest, pan, stop, release) {
+    let list = guitarSamples.ready,
+      k = Math.max(0, Math.min(list.length - 1, Math.round((note - 40) / 2))),
+      { buffer, gain: norm } = list[k];
+    let s = audio.createBufferSource(),
+      g = audio.createGain(),
+      node = s.connect(g);
+    s.buffer = buffer;
+    s.playbackRate.value = 2 ** ((note - 40 - 2 * k) / 12);
+    g.gain.setValueAtTime(gain * norm, at);
+    if (pan && audio.createStereoPanner) {
+      let p = audio.createStereoPanner();
+      p.pan.value = pan;
+      node = node.connect(p);
+    }
+    node.connect(dest);
+    s.start(at);
+    let end = buffer.duration / s.playbackRate.value;
+    if (stop < end) {
+      g.gain.setTargetAtTime(0, at + stop, release);
+      s.stop(at + stop + release * 8);
+    }
+    g.source = s;
+    return g;
+  }
   function guitar(e, t, remaining) {
     let d = Math.min(e.d * unit, remaining),
       n = e.keys.length,
       strum = n > 2,
-      dest = guitarIn;
-    if (e.mute) {
+      real = !!guitarSamples?.ready,
+      dest = real ? sampleIn : guitarIn;
+    // Each stroke has its own tone: soft strums and palm mutes are darker.
+    if (real) {
+      dest = audio.createBiquadFilter();
+      dest.type = "lowpass";
+      dest.frequency.value = e.mute ? 1100 : 2400 + e.vel ** 2 * 9000;
+      dest.Q.value = 0.5;
+      dest.connect(sampleIn);
+    } else if (e.mute) {
       dest = audio.createBiquadFilter();
       dest.type = "lowpass";
       dest.frequency.value = 1100;
@@ -1428,17 +1719,18 @@ function setupBand(audio, unit) {
     if (strum && !e.mute) {
       // The pick brushing across the strings: a soft noise swell for the length of the stroke.
       let g = play(
-        sweep,
-        t,
-        0,
-        guitarOut,
-        e.dir < 0 ? 0.12 : -0.12,
-        span + 0.03,
-        0.012,
-      );
+          sweep,
+          t,
+          0,
+          real ? sampleOut : guitarOut,
+          e.dir < 0 ? 0.12 : -0.12,
+          span + 0.03,
+          0.012,
+        ),
+        level = real ? (0.035 / GUITAR_LEVEL) * 4.5 * 0.6 : 0.035;
       g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime(0.035 * e.vel, t + span * 0.5);
-      g.gain.linearRampToValueAtTime(0.012 * e.vel, t + span + 0.02);
+      g.gain.linearRampToValueAtTime(level * e.vel, t + span * 0.5);
+      g.gain.linearRampToValueAtTime((level / 3) * e.vel, t + span + 0.02);
     }
     e.keys.forEach((note, k) => {
       // Downstrokes lean on the bass strings, upstrokes on the treble strings.
@@ -1450,30 +1742,132 @@ function setupBand(audio, unit) {
             : 1.1 - (0.3 * k) / n
           : 1,
         vel = e.vel * weight * (0.88 + Math.random() * 0.24);
-      let wave = pluck(
-        sr,
-        note,
-        e.mute ? 0.35 : 0.84,
-        0.13,
-        Math.max(1.8, 5.2 - (note - 40) * 0.05),
-        variant++ % 2,
-      );
-      let g = play(
-        wave,
-        at,
-        0.15 * vel,
-        dest,
-        (k / n - 0.5) * 0.35,
-        Math.max(0.03, d - (at - t) + (strum ? 0.12 : 0)),
-        0.05,
-      );
+      let stop = Math.max(0.03, d - (at - t) + (strum ? 0.12 : 0)),
+        g;
+      if (real)
+        g = sampled(
+          note,
+          at,
+          (e.mute ? 0.16 : 0.22) * vel ** 1.3,
+          dest,
+          (k / n - 0.5) * 0.35,
+          stop,
+          0.06,
+        );
+      else
+        g = play(
+          pluck(
+            sr,
+            note,
+            e.mute ? 0.35 : 0.84,
+            0.13,
+            Math.max(1.8, 5.2 - (note - 40) * 0.05),
+            variant++ % 2,
+          ),
+          at,
+          0.15 * vel,
+          dest,
+          (k / n - 0.5) * 0.35,
+          stop,
+          0.05,
+        );
       if (strum && !e.mute) {
         ringing.push({ g, note });
-        play(pickTick, at, 0.03 * vel, guitarOut, (k / n - 0.5) * 0.35, 1);
+        if (!real)
+          play(pickTick, at, 0.03 * vel, guitarOut, (k / n - 0.5) * 0.35, 1);
       }
     });
   }
+  let stringsIn = audio.createBiquadFilter();
+  stringsIn.type = "highpass";
+  stringsIn.frequency.value = 60;
+  stringsIn.connect(mix.strings);
+  // Bowed notes still sounding while the band follows a player, so they can wait under a fermata.
+  let bows = [],
+    ahead = 0.3;
+  function bowed(n, t, d, level, attack, pan = 0) {
+    let list = stringSamples.ready,
+      k = Math.max(0, Math.min(list.length - 1, Math.round((n - 33) / 3))),
+      v = list[k];
+    let s = audio.createBufferSource(),
+      g = audio.createGain(),
+      node = s.connect(g);
+    s.buffer = v.buffer;
+    s.loop = true;
+    s.loopStart = v.loopStart;
+    s.loopEnd = v.loopEnd;
+    s.playbackRate.value = 2 ** ((n - 33 - 3 * k) / 12);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(
+      level * v.gain,
+      t + Math.min(attack, d * 0.5),
+    );
+    g.gain.setValueAtTime(
+      level * v.gain,
+      t + Math.max(Math.min(attack, d * 0.5), d - 0.02),
+    );
+    g.gain.setTargetAtTime(0, t + d, 0.09);
+    if (pan && audio.createStereoPanner) {
+      let p = audio.createStereoPanner();
+      p.pan.value = pan;
+      node = node.connect(p);
+    }
+    node.connect(stringsIn);
+    s.start(t);
+    s.stop(t + d + 0.7);
+    if (ahead < 0.3)
+      bows.push({
+        s,
+        g,
+        level: level * v.gain,
+        from: t + Math.min(attack, d * 0.5) + 0.01,
+        end: t + d,
+        beat: (t + d - origin) / unit,
+      });
+  }
+  // The soprano line, played like a violin section over the backing.
+  function melody(e, t, remaining) {
+    let d = Math.min(e.d * unit, remaining);
+    if (stringSamples?.ready) {
+      bowed(e.n, t, d, STRINGS_LEVEL * 1.25, 0.07, 0.12);
+      return;
+    }
+    let o = audio.createOscillator(),
+      g = audio.createGain(),
+      f = audio.createBiquadFilter(),
+      vib = audio.createOscillator(),
+      depth = audio.createGain();
+    o.type = "sawtooth";
+    o.frequency.value = 440 * 2 ** ((e.n - 69) / 12);
+    f.type = "lowpass";
+    f.frequency.value = Math.min(5000, o.frequency.value * 4);
+    vib.frequency.value = 5.3;
+    depth.gain.setValueAtTime(0, t);
+    depth.gain.linearRampToValueAtTime(8, t + Math.min(0.4, d * 0.7));
+    vib.connect(depth).connect(o.detune);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.09, t + Math.min(0.06, d * 0.3));
+    g.gain.setValueAtTime(0.09, t + Math.max(0.06, d - 0.02));
+    g.gain.setTargetAtTime(0, t + d, 0.08);
+    o.connect(f).connect(g).connect(stringsIn);
+    o.start(t);
+    vib.start(t);
+    o.stop(t + d + 0.6);
+    vib.stop(t + d + 0.6);
+  }
   function pad(e, t) {
+    if (stringSamples?.ready) {
+      for (let n of e.keys)
+        bowed(
+          n,
+          t,
+          e.d * unit,
+          STRINGS_LEVEL * (e.kind === "melody" ? 1 : 0.62),
+          0.22,
+          -0.12,
+        );
+      return;
+    }
     let d = e.d * unit,
       env = audio.createGain(),
       f = audio.createBiquadFilter();
@@ -1529,17 +1923,29 @@ function setupBand(audio, unit) {
     entry = entranceOptions();
     planned = [];
     initial = true;
-    if (!entry.waits.size || entry.mode === "start") return;
-    initial = false;
-    if (entry.mode === "bar") {
-      let bars = plan.bars.filter((b) => b.t > -0.0001),
-        target = bars.find((b) => b.no === entry.bar);
-      if (target)
-        target.t < 0.0001
-          ? (initial = true)
-          : planned.push({ t: target.t, on: true });
-      else if (bars.length && entry.bar < bars[0].no) initial = true;
+    if (!entry.waits.size) return;
+    let bars = plan.bars.filter((b) => b.t > -0.0001),
+      first = bars[0]?.no ?? 1;
+    // A gate at a bar before the playback start decides how the band begins instead.
+    let pre = -1,
+      gate = (no, on) => {
+        let b = bars.find((b) => b.no === no);
+        if (b && b.t >= 0.0001) planned.push({ t: b.t, on });
+        else if ((b || no < first) && no >= pre) {
+          pre = no;
+          initial = on;
+        }
+      };
+    if (entry.mode !== "start") {
+      initial = false;
+      if (entry.mode === "bar") gate(entry.bar, true);
     }
+    // A piano solo: the band drops out at one bar and, if set, comes back at a later one.
+    if (entry.solo) {
+      gate(entry.soloBar, false);
+      if (entry.soloBack > entry.soloBar) gate(entry.soloBack, true);
+    }
+    planned.sort((x, y) => x.t - y.t);
   }
   let gates = () => [
     ...planned.filter((g) => !cues.length || g.t < cues[0].t),
@@ -1551,10 +1957,15 @@ function setupBand(audio, unit) {
     return on;
   }
   function waits(kind) {
-    return entry.waits.has(
-      kind === "pad" ? "strings" : kind === "drum" ? "drums" : kind,
-    );
+    return entry.waits.has(trackOf(kind));
   }
+  // Strings may come in at their own bar, separate from the band entrance.
+  let stringsAt = () => {
+    let no = entry.strBar;
+    if (no <= 1) return -Infinity;
+    let bar = plan.bars.find((b) => b.no === no);
+    return bar ? bar.t : no < (plan.bars[0]?.no ?? 1) ? -Infinity : Infinity;
+  };
   regate();
   mix.cue = () => {
     if (!entry.waits.size) return false;
@@ -1570,13 +1981,19 @@ function setupBand(audio, unit) {
     let text = "",
       on = state(now / unit),
       next = gates().find((g) => g.t * unit > now + 0.0001 && g.on !== on);
-    if ((entry.waits.size && entry.mode !== "start") || cues.length) {
+    if (
+      (entry.waits.size && (entry.mode !== "start" || planned.length)) ||
+      cues.length
+    ) {
       let bar = next && plan.bars.find((b) => Math.abs(b.t - next.t) < 0.0001);
+      let cue = entry.mode === "cue" || cues.length;
       text = next
         ? (next.on ? "Band comes in" : "Band drops out") + " at bar " + bar?.no
         : on
-          ? "Band playing · cue to drop out"
-          : "Waiting · cue with " + CUE_NAMES[$("cueWith")?.value || "any"];
+          ? "Band playing" + (cue ? " · cue to drop out" : "")
+          : cue
+            ? "Waiting · cue with " + CUE_NAMES[$("cueWith")?.value || "any"]
+            : "Piano solo · band is out";
     }
     if (text !== status) {
       status = text;
@@ -1587,6 +2004,60 @@ function setupBand(audio, unit) {
     play(kit[e.first ? "r" : "p"], t, e.first ? 0.5 : 0.32, mix.master, 0, 1);
   }
   mix.master = master;
+  // Flow: the player owns the clock. Called before every tick with the current length of a beat
+  // and the moment beat zero would have fallen; `seek` moves the band to another beat.
+  mix.retime = (u, start, seek) => {
+    let t = audio.currentTime;
+    ahead = 0.12;
+    horizon *= u / unit;
+    unit = u;
+    origin = start;
+    if (version !== bandVersion) {
+      version = bandVersion;
+      plan = build();
+      regate();
+      i = 0;
+      while (i < plan.length && plan[i].t * unit < horizon) i++;
+    }
+    if (seek != null) {
+      for (let b of bows)
+        if (b.end > t) {
+          b.g.gain.cancelScheduledValues(t);
+          b.g.gain.setTargetAtTime(0, t, 0.05);
+          b.s.stop(t + 0.5);
+        }
+      bows = [];
+      cues = [];
+      i = plan.findIndex((e) => e.t >= seek - 0.001);
+      if (i < 0) i = plan.length;
+      horizon = seek * unit;
+      for (let e of plan)
+        if (
+          (e.kind === "pad" || e.kind === "melody") &&
+          e.t < seek - 0.001 &&
+          e.t + e.d > seek + 0.25 &&
+          trackOn(e.kind) &&
+          (!waits(e.kind) || state(seek)) &&
+          seek >= stringsAt() - 0.001
+        )
+          (e.kind === "pad" ? pad : melody)(
+            { ...e, d: e.t + e.d - seek },
+            t,
+            1e9,
+          );
+      return;
+    }
+    bows = bows.filter((b) => b.end > t);
+    for (let b of bows) {
+      let end = Math.max(t + 0.01, start + b.beat * unit);
+      if (t < b.from || Math.abs(end - b.end) < 0.02) continue;
+      b.g.gain.cancelScheduledValues(t);
+      b.g.gain.setValueAtTime(b.level, t);
+      b.g.gain.setTargetAtTime(0, end, 0.09);
+      b.s.stop(end + 0.7);
+      b.end = end;
+    }
+  };
   return (start, time, total) => {
     if (origin !== start) {
       origin = start;
@@ -1604,26 +2075,34 @@ function setupBand(audio, unit) {
       i = 0;
       while (i < plan.length && plan[i].t * unit < horizon) i++;
     }
-    while (i < plan.length && plan[i].t * unit < time + 0.3) {
+    while (i < plan.length && plan[i].t * unit < time + ahead) {
       let e = plan[i++],
         dt = e.t * unit;
       if (dt >= total || dt < time - 0.15) continue;
+      // Following a player, a beat can already be a moment ago; play it now rather than in the past.
+      let when =
+        ahead < 0.3 ? Math.max(audio.currentTime, start + dt) : start + dt;
       if (e.kind === "click") {
-        if (entry.click && entry.waits.size && !state(e.t))
-          click(e, start + dt);
+        if (entry.click && entry.waits.size && !state(e.t)) click(e, when);
         continue;
       }
       if (!trackOn(e.kind)) continue;
       let held = waits(e.kind);
       if (e.cross) {
         if (held && state(e.t - 0.001) !== state(e.t))
-          drum(e, start + dt, total - dt);
+          drum(e, when, total - dt);
         continue;
       }
       if (e.lead != null) {
         let next = plan.bars[e.lead + 1];
         if (held && next && !state(e.t) && state(next.t))
-          drum(e, start + dt, total - dt);
+          drum(e, when, total - dt);
+        continue;
+      }
+      if (trackOf(e.kind) === "strings" && e.t < stringsAt() - 0.0001) {
+        let s = stringsAt();
+        if (e.kind === "pad" && e.t + e.d > s + 0.25 && (!held || state(s)))
+          pad({ ...e, d: e.t + e.d - s }, start + s * unit);
         continue;
       }
       if (held && !state(e.t)) {
@@ -1634,12 +2113,13 @@ function setupBand(audio, unit) {
         if (g) pad({ ...e, d: e.t + e.d - g.t }, start + g.t * unit);
         continue;
       }
-      if (e.kind === "pad") pad(e, start + dt);
-      else if (e.kind === "drum") drum(e, start + dt, total - dt);
-      else if (e.kind === "bass") bass(e, start + dt, total - dt);
-      else guitar(e, start + dt, total - dt);
+      if (e.kind === "pad") pad(e, when);
+      else if (e.kind === "drum") drum(e, when, total - dt);
+      else if (e.kind === "melody") melody(e, when, total - dt);
+      else if (e.kind === "bass") bass(e, when, total - dt);
+      else guitar(e, when, total - dt);
     }
-    horizon = time + 0.3;
+    horizon = time + ahead;
     showState();
   };
 }

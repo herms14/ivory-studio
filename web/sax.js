@@ -7,7 +7,7 @@ let saxSource,
 const saxOpen = () => !$("sax").hidden;
 function toggleSax() {
   $("sax").hidden = saxOpen();
-  $("saxBtn").textContent = saxOpen() ? "Hide alto sax" : "♫ Alto sax";
+  $("saxBtn").textContent = saxOpen() ? "Hide alto sax part" : "Alto sax part";
   if (saxOpen()) buildSax();
 }
 function candidates(e) {
