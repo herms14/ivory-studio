@@ -1,6 +1,6 @@
 # Installing Ivory Studio locally
 
-Start with the desktop app. Add only the optional components you plan to use. Run the commands below in PowerShell on Windows, from the repository root unless otherwise noted.
+Start with the browser app on the PC. Add only the optional components you plan to use. Run the commands below in PowerShell on Windows, from the repository root unless otherwise noted.
 
 ## 1. Start the browser app
 
@@ -90,42 +90,35 @@ To keep the environment elsewhere, set `IVORY_LISTEN_PYTHON` to its python.exe b
 
 **Verify** by choosing **Record → Choose an audio file** with a short piano recording. The score opens when it is ready, and **Save PDF** exports it.
 
-## 6. Optional Android companion
+## 6. Optional: open it on another device
 
-The companion loads the web app from your PC and sends USB MIDI input to it through the app UI. It needs the PC running. Each build is configured for one private PC IPv4 address and its own TLS certificate.
+Ivory Studio is a browser app, so a tablet or second computer needs nothing installed. The PC must be running, and both must be on the same trusted network. Browsers allow the microphone and USB MIDI only over HTTPS with a certificate the device trusts, so the server needs one for the PC's address.
 
-### Build on the PC
+1. Use `ipconfig` to find the PC's IPv4 address and give it a DHCP reservation. Replace **192.168.50.22** below with it.
+2. Create a certificate, for example with [mkcert](https://github.com/FiloSottile/mkcert), and install the mkcert root certificate on the other device.
 
-Install the following tools on Windows.
+   ```powershell
+   New-Item -ItemType Directory -Force .local
+   mkcert -cert-file .local/ivory.pem -key-file .local/lan.key 192.168.50.22
+   ```
 
-- [PowerShell 7](https://github.com/PowerShell/PowerShell/releases) and a [JDK 17](https://learn.microsoft.com/java/openjdk/download) with java, javac, jar and keytool on PATH.
-- [Android Studio](https://developer.android.com/studio) or the command-line SDK. In SDK Manager install Android SDK Platform 35 and Build-Tools 35.0.0.
-- OpenSSL 3, available in Git for Windows under `C:\Program Files\Git\usr\bin\openssl.exe`.
+3. Start the server with that address. Set the variable again in each new terminal.
 
-Use `ipconfig` to identify your active LAN IPv4 address. Give the PC a stable address with a DHCP reservation. Replace **192.168.50.22** below with your PC's address. Set ANDROID_HOME to the actual SDK directory.
+   ```powershell
+   $env:IVORY_LAN_IP = '192.168.50.22'
+   python server/host.py
+   ```
 
-```powershell
-$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
-$env:IVORY_TABLET_IP = '192.168.50.22'
-./scripts/Build-Tablet.ps1 -Address $env:IVORY_TABLET_IP -OpenSSL 'C:\Program Files\Git\usr\bin\openssl.exe'
-python server/host.py
-```
+4. On the PC open **Coach → Pair a device**. Pairing works without Ollama.
+5. On the other device open **https://192.168.50.22:18766/** and enter the eight digits within five minutes. The code allows five attempts. Up to five devices can stay paired.
 
-The script creates a signed **build/Ivory-Connect.apk** and verifies its signature. It generates a TLS key and certificate and a local APK signing key under `.local/`. Keep this directory private, including the password file. Back up the signing key and password securely if you want to install future updates. The build uses a new signing identity on a fresh checkout. An APK signed with another key cannot update an existing installation in place.
+The server accepts clients in the PC's IPv4 /24 only. If required, allow inbound TCP 18766 only from the trusted subnet. Do not forward the port on your router or expose Ollama. Keep `.local/` private and do not bypass browser certificate warnings.
 
-### Pair the tablet
+USB MIDI needs a browser with Web MIDI, such as Chrome or Edge. In other browsers use the on-screen keys or the microphone. Each browser keeps its own Library.
 
-1. Transfer the APK to an Android 8 or newer tablet and install it. Keep Android System WebView up to date.
-2. Put the tablet and PC on the same trusted network. The server accepts tablet clients in the PC's IPv4 /24 only. If required, allow inbound TCP 18766 only from the trusted subnet. Do not forward the port on your router or expose Ollama.
-3. On the PC open **Coach → Pair tablet**. Pairing works without Ollama.
-4. Open **Ivory Connect** and enter the eight digits within five minutes. The code allows five attempts. Up to five tablets can stay paired.
-5. Connect your piano to the tablet with a USB data cable or OTG adapter. Import the sheet on the tablet. The desktop and tablet do not automatically sync saved songs.
+Behind a reverse proxy, also set `IVORY_PROXY_IP` (the proxy's address) and `IVORY_PROXY_HOST` (the host name it forwards) so the server accepts that host name. The proxy can then hold the trusted certificate.
 
-Behind a reverse proxy, also set `IVORY_PROXY_IP` (the proxy's address) and `IVORY_PROXY_HOST` (the host name it forwards) so the tablet port accepts that host name.
-
-Paired tablets stay paired after a restart; a hash of each pairing is kept in `.local/paired.json`. Set IVORY_TABLET_IP again in a new terminal. To disable tablet access, omit the variable when starting the server. To disconnect every tablet, select **Coach → Disconnect tablet** on the PC.
-
-If the address changes or the two-year certificate expires, move just `.local/lan.key` and `.local/ivory.pem` to a secure backup location, rebuild with the new address, reinstall the APK and restart the host. Keep the APK signing files unchanged. The private certificate is trusted only by the companion. Do not bypass browser certificate warnings.
+Paired devices stay paired after a restart; a hash of each pairing is kept in `.local/paired.json`. To turn network access off, start the server without the variable. To disconnect every device, select **Coach → Disconnect all devices** on the PC.
 
 ## Running the tests
 
@@ -145,4 +138,4 @@ python tests/ottava-test.py
 
 With the recording environment installed, also run `tests/engrave-test.py` with its Python.
 
-These tests use generated inputs, a bundled MusicXML fixture and simulated MIDI/audio events. They do not verify speaker quality, a physical piano, or tablet hardware.
+These tests use generated inputs, a bundled MusicXML fixture and simulated MIDI/audio events. They do not verify speaker quality, a physical piano, or a real tablet.

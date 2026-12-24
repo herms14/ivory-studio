@@ -1,6 +1,6 @@
 # Ivory Studio
 
-Practice piano with a USB MIDI keyboard, follow a score as it plays, move any piece to another key, or record a solo piano piece and get its sheet music. Ivory Studio runs on your PC and opens in a browser. An optional Android companion connects to the same PC over your home network.
+Practice piano with a USB MIDI keyboard, follow a score as it plays, move any piece to another key, or record a solo piano piece and get its sheet music. Ivory Studio runs on your PC and opens in a browser.
 
 ## First run on Windows
 
@@ -14,7 +14,7 @@ python server/host.py
 
 Open [Ivory Studio on this PC](http://127.0.0.1:18765/) in Chrome or Edge. Keep the terminal open. Press Ctrl+C to stop the server. On later runs you can double-click **Start.cmd** and open the same link.
 
-The basic app uses the Python standard library and bundled browser libraries. It needs no npm install, GPU, API key, or subscription. For PDF reading, recording to sheet music, the local AI coach, and tablet setup, follow the **[local installation guide](docs/INSTALL.md)**.
+The basic app uses the Python standard library and bundled browser libraries. It needs no npm install, GPU, API key, or subscription. For PDF reading, recording to sheet music, the local AI coach, and opening the app on another device, follow the **[local installation guide](docs/INSTALL.md)**.
 
 ## Screenshots
 
@@ -80,17 +80,16 @@ The score in these screenshots is Erik Satie's *Gymnopédie No. 1* (public domai
 - Regular practice checks pitches at your own pace. Duet mode runs at a fixed tempo and compares MIDI attacks to the scheduled piano notes. It treats the other parts as piano.
 - The local model can misread staff positions. Its advice never edits the score. It does not listen to the room.
 - Recorded sheet music is an estimate. Check rhythm, hands and free-tempo passages. It is made for solo piano.
-- The browser keeps imported scores in its Library (IndexedDB). The server caches readings in `server/cache` and the notes heard in recordings in `server/heard`. Delete those folders to clear them. The PC and tablet have separate browser storage. Keep your original scores.
+- The browser keeps imported scores in its Library (IndexedDB). The server caches readings in `server/cache` and the notes heard in recordings in `server/heard`. Delete those folders to clear them. Each browser keeps its own Library. Keep your original scores.
 - Use trusted files on a private network. The desktop server listens on loopback by default. This is a local practice app, not a public hosting service.
 
 ## Source layout
 
 - `web/` contains the browser UI, audio scheduling, notation and practice tools.
 - `server/` contains the Python host, MusicXML reader, Audiveris integration, recording transcription, sheet music engraving, transposing and optional coach.
-- `android/` contains the Android companion with native USB MIDI input.
-- `scripts/` contains Windows setup and tablet build scripts.
+- `scripts/` contains the Windows Audiveris setup script.
 - `tests/` contains import, playback, arrangement, notation and transposing checks. See [running the tests](docs/INSTALL.md#running-the-tests).
 
 ## Third-party components
 
-Piano playback uses the [Salamander Grand Piano](https://archive.org/details/SalamanderGrandPianoV3) samples by Alexander Holm (CC BY 3.0) in `web/piano`. Guitar and string playback use the steel-string guitar and string ensemble samples from the FluidR3 GM SoundFont by Frank Wen (CC BY 3.0) in `web/guitar` and `web/strings`. The browser bundles [PDF.js](https://github.com/mozilla/pdf.js) 5.4.624 ([Apache 2.0](web/LICENSE)) and [abcjs](https://github.com/paulrosen/abcjs) 6.5.2 ([MIT](web/abcjs-license.md)). Recording uses [Transkun](https://github.com/Yujia-Yan/Transkun), [Beat This!](https://github.com/CPJKU/beat_this), [Verovio](https://www.verovio.org/) and [PyMuPDF](https://pymupdf.readthedocs.io/) from a separate Python environment. Those packages, Audiveris, Ollama, model weights and Android build tools are installed separately. Their respective licenses apply.
+Piano playback uses the [Salamander Grand Piano](https://archive.org/details/SalamanderGrandPianoV3) samples by Alexander Holm (CC BY 3.0) in `web/piano`. Guitar and string playback use the steel-string guitar and string ensemble samples from the FluidR3 GM SoundFont by Frank Wen (CC BY 3.0) in `web/guitar` and `web/strings`. The browser bundles [PDF.js](https://github.com/mozilla/pdf.js) 5.4.624 ([Apache 2.0](web/LICENSE)) and [abcjs](https://github.com/paulrosen/abcjs) 6.5.2 ([MIT](web/abcjs-license.md)). Recording uses [Transkun](https://github.com/Yujia-Yan/Transkun), [Beat This!](https://github.com/CPJKU/beat_this), [Verovio](https://www.verovio.org/) and [PyMuPDF](https://pymupdf.readthedocs.io/) from a separate Python environment. Those packages, Audiveris, Ollama and model weights are installed separately. Their respective licenses apply.

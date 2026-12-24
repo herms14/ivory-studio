@@ -8,10 +8,6 @@
 *.pem
 *.p12
 *.pass
-*.keystore
-*.jks
-*.apk
-*.idsig
 *.log
 *.omr
 *.pdf
