@@ -93,9 +93,7 @@ function duetOptions() {
 }
 function playDuet() {
   if (playing) {
-    stopPlay();
-    render();
-    say("Playback stopped.");
+    pausePlay();
     return;
   }
   let source = $("violinLine").value;
@@ -137,7 +135,7 @@ function beginDuet(events, audio, unit, lead) {
     for (let n of e.keys) d.targets.push({ n, t });
     t += e.beats * unit;
   }
-  $("duetPlay").textContent = "■ Stop duet";
+  face("duetPlay", "stop", "Stop duet");
   $("violinLine").disabled = true;
   $("duetNote").textContent =
     "Piano muted · " +
@@ -206,6 +204,6 @@ function endDuet() {
       " extra or off beat"
     : "Ready for another pass. Piano sound comes from your instrument.";
   duet = null;
-  $("duetPlay").textContent = "▶ Play violin";
+  face("duetPlay", "play", "Play violin");
   $("violinLine").disabled = false;
 }

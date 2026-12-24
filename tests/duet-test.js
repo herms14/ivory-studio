@@ -13,6 +13,14 @@ let els = {},
         hidden: true,
         dataset: {},
         style: {},
+        classList: {
+          add() {},
+          remove() {},
+          toggle() {},
+          contains() {
+            return false;
+          },
+        },
         children: [],
         replaceChildren() {
           this.children = [];
@@ -41,7 +49,9 @@ let setTimeout = (fn) => (job = fn),
   attacks = [];
 class AudioContext {
   currentTime = 0;
-  resume() {}
+  resume() {
+    return Promise.resolve();
+  }
   close() {}
   unit() {
     let a = {

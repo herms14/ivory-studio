@@ -337,6 +337,7 @@ function drawGeek() {
         " string",
     );
   } else row("Status", "analyses the harmony when the band plays");
+  if (typeof flowStats === "function") flowStats(row, head);
   head("🎼 Score & practice");
   row("Piece", esc(sheet?.name || $("piece")?.selectedOptions[0]?.text || "—"));
   row(

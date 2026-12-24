@@ -130,7 +130,7 @@ def align(onsets, count, bars, window=40):
 
 def readbook(path, score):
     bars = positions(next(path.rglob("*.omr")))
-    result = dict(seq=[], tempo=None)
+    result = dict(seq=[], tempo=None, empty=[])
     for f in sorted(
         path.rglob("*.mxl"),
         key=lambda x: int((re.findall(r"mvt(\d+)", x.name) or ["0"])[0]),
@@ -143,6 +143,7 @@ def readbook(path, score):
         bars = bars[used:]
         result["seq"].extend(data["seq"])
         result["tempo"] = result["tempo"] or data["tempo"]
+        result["empty"] += data["empty"]
     if not result["seq"]:
         raise ValueError()
     return result
