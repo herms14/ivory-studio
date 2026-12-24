@@ -90,7 +90,7 @@ def stats():
 
 
 CONFIG = ROOT.parent / ".local"
-IP = os.environ.get("IVORY_TABLET_IP", "")
+IP = os.environ.get("IVORY_LAN_IP", "")
 PROXY_IP = os.environ.get("IVORY_PROXY_IP", "")
 PROXY_HOST = os.environ.get("IVORY_PROXY_HOST", "")
 DESKTOP_PORT = int(os.environ.get("IVORY_PORT", "18765"))
@@ -101,7 +101,7 @@ code = ""
 expiry = 0
 tries = 0
 pairlock = threading.Lock()
-# Paired tablets stay paired across restarts: only a hash of each device's cookie is kept on disk.
+# Paired browsers stay paired across restarts: only a hash of each device's cookie is kept on disk.
 PAIRED = CONFIG / "paired.json"
 KEEP = 31536000
 
@@ -124,7 +124,7 @@ def savePaired():
         print("Could not save pairing", ex, flush=True)
 
 
-login = b"""<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><style>body{background:#0d0e11;color:#f3f1ec;font:19px system-ui,sans-serif;margin:12%}button,input{font:inherit;padding:12px;border-radius:10px;border:0;margin:5px}button{background:#f3f1ec;color:#111215}</style><h1>Ivory Studio</h1>Open Coach on the PC and choose Pair tablet. Enter the 8 digits here.<form><input inputmode=numeric maxlength=8 required><button>Connect</button></form><p></p><script>document.querySelector('form').onsubmit=async e=>{e.preventDefault();let r=await fetch('/pair',{method:'POST',headers:{'X-Ivory':'1'},body:document.querySelector('input').value});if(r.ok)location.reload();else document.querySelector('p').textContent='Check the code or generate a new one on your PC.'}</script>"""
+login = b"""<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><style>body{background:#0d0e11;color:#f3f1ec;font:19px system-ui,sans-serif;margin:12%}button,input{font:inherit;padding:12px;border-radius:10px;border:0;margin:5px}button{background:#f3f1ec;color:#111215}</style><h1>Ivory Studio</h1>Open Coach on the PC and choose Pair a device. Enter the 8 digits here.<form><input inputmode=numeric maxlength=8 required><button>Connect</button></form><p></p><script>document.querySelector('form').onsubmit=async e=>{e.preventDefault();let r=await fetch('/pair',{method:'POST',headers:{'X-Ivory':'1'},body:document.querySelector('input').value});if(r.ok)location.reload();else document.querySelector('p').textContent='Check the code or generate a new one on your PC.'}</script>"""
 
 
 class App(Server):
@@ -156,7 +156,7 @@ class App(Server):
         return False
 
     def end_headers(self):
-        # Opening the app renews the cookie, so a tablet in regular use never has to pair again.
+        # Opening the app renews the cookie, so a device in regular use never has to pair again.
         if getattr(self, "token", None) and self.command == "GET" and self.path == "/":
             self.cookie(self.token)
         super().end_headers()
@@ -188,9 +188,9 @@ class App(Server):
             return self.send_error(403)
         if self.path == "/status":
             try:
-                return self.reply(dict(status(), tablet=bool(IP)))
+                return self.reply(dict(status(), pairing=bool(IP)))
             except Exception:
-                return self.reply({"ready": False, "tablet": bool(IP)})
+                return self.reply({"ready": False, "pairing": bool(IP)})
         if self.path == "/stats":
             COUNTS["stats"] += 1
             return self.reply(stats())
@@ -347,9 +347,9 @@ if __name__ == "__main__":
             raise ValueError("Use a private IPv4 address")
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.load_cert_chain(CONFIG / "ivory.pem", CONFIG / "lan.key")
-        tablet = Secure((IP, PORT), App)
-        threading.Thread(target=tablet.serve_forever, daemon=True).start()
-        print(f"Tablet pairing: https://{lanhost}/", flush=True)
+        network = Secure((IP, PORT), App)
+        threading.Thread(target=network.serve_forever, daemon=True).start()
+        print(f"Other devices: https://{lanhost}/", flush=True)
     try:
         desktop.serve_forever()
     except KeyboardInterrupt:

@@ -8,8 +8,8 @@ const postLocal = async (path, data = {}) => {
   return r.json();
 };
 function modelLabel(data) {
-  if ("tablet" in data)
-    $("pairTools").hidden = !data.tablet || location.hostname !== "127.0.0.1";
+  if ("pairing" in data)
+    $("pairTools").hidden = !data.pairing || location.hostname !== "127.0.0.1";
   $("localState").textContent = data.ready
     ? data.model +
       (data.vram
@@ -128,13 +128,13 @@ async function askCoach(mode) {
     $("actions").disabled = false;
   }
 }
-async function pairTablet(disconnect = false) {
+async function pairDevice(disconnect = false) {
   let data = await postLocal(disconnect ? "/disconnect" : "/code");
   $("pairText").textContent = disconnect
-    ? "Tablet disconnected."
+    ? "All devices disconnected."
     : "Enter " +
       data.code +
-      " in Ivory Studio on your tablet within five minutes.";
+      " in the browser on your other device within five minutes.";
 }
 addEventListener("DOMContentLoaded", () => {
   $("pairTools").hidden = location.hostname !== "127.0.0.1";
