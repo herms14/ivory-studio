@@ -161,8 +161,13 @@ async function loadFile(bytes, name) {
       };
       await storage("readwrite", (s) => s.put(rec), "sheets");
     }
-    doc = next;
-    docId = id;
+    if (rec.shift) {
+      doc = null;
+      docId = null;
+    } else {
+      doc = next;
+      docId = id;
+    }
     $("follow").checked = true;
     openSheet(rec);
     if (rec.seq?.length)
@@ -236,6 +241,7 @@ async function showLibrary() {
       rec.name = title(n);
       saveSheet(rec);
       if (rec.take && rec.kind === "pdf") makeSheet(rec).catch(() => {});
+      else if (rec.original) transposePdf(rec, rec.shift).catch(() => {});
       for (let r of [sheet, xmlSheet]) if (r?.id === rec.id) r.name = rec.name;
       sheetOptions();
       showLibrary();
@@ -249,6 +255,7 @@ async function showLibrary() {
         return;
       await storage("readwrite", (s) => s.delete(rec.id), "sheets");
       await storage("readwrite", (s) => s.delete(rec.id));
+      await storage("readwrite", (s) => s.delete(rec.id + ":original"));
       let shown = $("piece").selectedIndex;
       if (sheet?.id === rec.id) {
         sheet = null;

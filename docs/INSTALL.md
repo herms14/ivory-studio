@@ -51,6 +51,8 @@ python server/host.py
 
 Use **Import PDF** with an unlocked score under 50 MB. Allow several minutes for a long piece. **Read full score** reruns recognition. Use **Practice → Check bar timing** to review transitions. Select **Follow score** to follow the PDF during playback. A fresh scan can replace previous recognition results.
 
+Run `python -m pip install pymupdf` in the Python that starts the server so notes under 8va and 8vb lines are read at the octave that sounds, and short last lines are read.
+
 If the PDF displays without notes, confirm the executable path and try a clear, straight scan. For difficult passages, an exported MusicXML file usually preserves more information. The server processes temporary recognition files on the PC and limits each Audiveris run to seven minutes.
 
 ## 4. Optional local AI coach
@@ -137,6 +139,8 @@ node tests/testband.js
 node tests/checkstrings.js
 python tests/tie-test.py
 python tests/notate-test.py
+python tests/transpose-test.py
+python tests/ottava-test.py
 ```
 
 With the recording environment installed, also run `tests/engrave-test.py` with its Python.

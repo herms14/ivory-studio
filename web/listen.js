@@ -107,7 +107,7 @@ const live = {
   },
 };
 // Recordings written by an older version are written again from the notes heard then.
-const WRITING = 3;
+const WRITING = 4;
 async function freshen(rec) {
   if (
     !rec?.take ||
@@ -116,26 +116,80 @@ async function freshen(rec) {
   )
     return false;
   try {
-    let r = await fetch("/rewrite", {
-      method: "POST",
-      headers: { "X-Ivory": "1" },
-      body: rec.id.slice(6),
-    });
-    if (!r.ok) return false;
-    let made = await r.json();
-    if (!made.seq) return false;
-    let next = await makeSheet({
-      ...rec,
-      seq: made.seq,
-      bpm: Math.max(30, Math.min(200, made.tempo)),
-      take: made.take,
-      version: made.version,
-    });
-    Object.assign(rec, next);
-    return true;
+    return await rewriteSheet(rec, rec);
   } catch {
     return false;
   }
+}
+// Writes a recording again from the notes heard then: name, easy (plainer arrangement), shift (semitones).
+async function rewriteSheet(rec, { name = rec.name, easy = false, shift = 0 }) {
+  let r = await fetch("/rewrite", {
+    method: "POST",
+    headers: { "X-Ivory": "1" },
+    body: JSON.stringify({
+      id: rec.id.slice(6),
+      easy: !!easy,
+      shift: shift || 0,
+    }),
+  });
+  if (!r.ok)
+    throw Error(
+      r.status === 422
+        ? "Restart Ivory Studio on the PC to change the arrangement or key."
+        : "The PC could not write the sheet music.",
+    );
+  let made = await r.json();
+  if (!made.seq) return false;
+  let next = await makeSheet({
+    ...rec,
+    name,
+    easy: !!easy,
+    shift: shift || 0,
+    seq: made.seq,
+    bpm: Math.max(30, Math.min(200, made.tempo)),
+    take: made.take,
+    version: made.version,
+  });
+  Object.assign(rec, next);
+  return true;
+}
+// Key names by number of sharps (positive) or flats, major and its relative minor.
+const KEYS = {
+  "-5": "D♭ / B♭m",
+  "-4": "A♭ / Fm",
+  "-3": "E♭ / Cm",
+  "-2": "B♭ / Gm",
+  "-1": "F / Dm",
+  0: "C / Am",
+  1: "G / Em",
+  2: "D / Bm",
+  3: "A / F♯m",
+  4: "E / C♯m",
+  5: "B / G♯m",
+  6: "F♯ / D♯m",
+};
+function keyChoices(rec) {
+  let heard =
+      (rec.seq.find((e) => e.fifths != null)?.fifths ?? 0) * 7 -
+      (rec.shift || 0),
+    out = [];
+  for (let k = 6; k > -6; k--)
+    out.push(
+      new Option(
+        KEYS[(((((heard + k) * 7 + 5) % 12) + 12) % 12) - 5] +
+          (k
+            ? ", " +
+              Math.abs(k) +
+              " semitone" +
+              (Math.abs(k) === 1 ? "" : "s") +
+              (k > 0 ? " higher" : " lower")
+            : rec.take
+              ? ", as played"
+              : ", as written"),
+        k,
+      ),
+    );
+  return out;
 }
 // Engraves a heard piece. It then behaves like any PDF in the library, with every note's place known.
 async function makeSheet(rec) {
@@ -173,25 +227,85 @@ async function makeSheet(rec) {
   }
   return rec;
 }
+// Asks for the title, arrangement and key before a PDF is saved. Resolves to null when cancelled.
+let saving = false; // one sheet is written at a time
+function askTitle(rec) {
+  if (saving || $("titleBox").open) return Promise.resolve(null);
+  let box = $("titleBox"),
+    field = $("titleField");
+  field.value = rec.name;
+  $("sheetEasy").value = rec.easy ? "1" : "";
+  $("sheetKey").replaceChildren(...keyChoices(rec));
+  $("sheetKey").value = rec.shift || 0;
+  $("sheetHow").hidden = !/^audio-[0-9a-f]{64}$/.test(rec.id);
+  return new Promise((done) => {
+    // Not the close event: the browser can drop it when dialogs open and close in quick succession.
+    $("titleForm").onsubmit = (e) =>
+      done({
+        name: title(field.value.trim() || rec.name),
+        easy: !!$("sheetEasy").value,
+        shift: Number($("sheetKey").value),
+        save: e.submitter?.value !== "update",
+      });
+    box.oncancel = $("titleCancel").onclick = () => {
+      done(null);
+      box.close();
+    };
+    box.showModal();
+    field.select();
+  });
+}
+// The title is engraved on the first page, so any change means writing the sheet again.
+const sheetChanged = (rec, want) =>
+  want.name !== rec.name ||
+  want.easy !== !!rec.easy ||
+  want.shift !== (rec.shift || 0);
+async function retitle(rec, want) {
+  if (!sheetChanged(rec, want)) return;
+  let old = rec.name,
+    name = want.name;
+  if (want.easy !== !!rec.easy || want.shift !== (rec.shift || 0)) {
+    if (!(await rewriteSheet(rec, want)))
+      throw Error(
+        "The notes heard in this recording are no longer on the PC, so only its title can change.",
+      );
+  } else if (((rec.name = name), rec.kind === "pdf"))
+    try {
+      await makeSheet(rec);
+    } catch (e) {
+      rec.name = old;
+      throw e;
+    }
+  let open = heardRec()?.id === rec.id;
+  if (open) openSheet(rec);
+  else sheetOptions();
+}
 // From the library: writes the sheet first if this recording has none yet.
 async function exportPdf(rec, button) {
+  let want = await askTitle(rec);
+  if (!want) return;
   let text = button.textContent;
+  saving = true;
   button.disabled = true;
   button.textContent = "Writing…";
   try {
     let better = await freshen(rec);
     if (better && heardRec()?.id === rec.id) openSheet(rec);
+    await retitle(rec, want);
     if (rec.kind !== "pdf") {
       let open = heardRec()?.id === rec.id;
       await makeSheet(rec);
       if (open) openSheet(rec);
       else sheetOptions();
     }
-    await downloadPdf(rec);
-    button.textContent = "Saved ✓";
+    if (want.save) await downloadPdf(rec);
+    button.textContent = want.save ? "Saved ✓" : "Updated ✓";
   } catch (e) {
     button.textContent =
       e.message === "Failed to fetch" ? "PC is offline" : "Could not save";
+    if (e.message !== "Failed to fetch") say(e.message);
+  } finally {
+    saving = false;
   }
   setTimeout(() => {
     button.textContent = text;
@@ -201,7 +315,13 @@ async function exportPdf(rec, button) {
 }
 async function savePdf() {
   let rec = heardRec();
-  if (!rec) return;
+  if (!rec) {
+    if ($("piece").selectedIndex === 5 && sheet?.shift) {
+      await downloadPdf(sheet);
+      say("Saved as " + pdfName(sheet));
+    }
+    return;
+  }
   if (await freshen(rec)) {
     openSheet(rec);
     say("The sheet music was improved.");
@@ -225,13 +345,30 @@ async function savePdf() {
     $("flowPdf").disabled = false;
     return;
   }
-  await downloadPdf(rec);
+  let want = await askTitle(rec);
+  if (!want) return;
+  saving = true;
+  try {
+    if (sheetChanged(rec, want)) say("Writing the sheet music…");
+    await retitle(rec, want);
+    if (want.save) await downloadPdf(rec);
+    say(want.save ? "Saved as " + pdfName(rec) : "The sheet music is updated.");
+  } catch (e) {
+    say(
+      e.message === "Failed to fetch"
+        ? "The PC is offline, so the sheet music could not be changed. Start Ivory Studio and try again."
+        : e.message,
+    );
+  } finally {
+    saving = false;
+  }
 }
+const pdfName = (rec) => rec.name.replace(/[\\/:*?"<>|]+/g, "-") + ".pdf";
 async function downloadPdf(rec) {
   let bytes = await storage("readonly", (s) => s.get(rec.id)),
     a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
-  a.download = rec.name.replace(/[\\/:*?"<>|]+/g, "-") + ".pdf";
+  a.download = pdfName(rec);
   document.body.append(a);
   a.click();
   a.remove();

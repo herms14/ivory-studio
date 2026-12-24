@@ -33,6 +33,85 @@ def spell(n, key):
     return step, alter, (n - alter - natural) // 12 - 1
 
 
+def named(k, n):
+    # A key spelled at place k on the line of fifths (F -1, C 0, G 1 ...).
+    step = STEPS[(k + 1) % 7]
+    alter = (k + 1) // 7
+    return (
+        step,
+        alter,
+        (n - alter - {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}[step])
+        // 12
+        - 1,
+    )
+
+
+def spelling(notes, key, bar):
+    # Names every note. Notes of the key keep their name; the others take the one that fits the
+    # harmony around them, such as E sharp in a C sharp chord but F natural in a D minor one.
+    home = {(k * 7) % 12: k for k in range(key - 1, key + 6)}
+    out = {}
+    near = {}
+    for x in notes:
+        near.setdefault(x["s"] // bar, []).append(x["n"])
+    for x in notes:
+        n = x["n"]
+        k = home.get(n % 12)
+        if k is None:
+            around = [home[m % 12] for m in near[x["s"] // bar] if m % 12 in home]
+            mid = sum(around) / len(around) if around else key + 3
+            k = min(
+                (k for k in range(-8, 13) if (k * 7) % 12 == n % 12),
+                key=lambda k: abs(k - mid) + 0.3 * abs(k - key - 3),
+            )
+        out[x["i"], x["j"]] = named(k, n)
+    return out
+
+
+SIGNS = {0: "natural", 1: "sharp", -1: "flat", 2: "double-sharp", -2: "flat-flat"}
+
+
+def signs(cells, names, key, bar):
+    # Which printed notes need a sharp, flat or natural: any that differ from the key signature or
+    # from the last one on the same line in this bar. A note tied over needs none.
+    out = {}
+    for staff in (1, 2):
+        state = {}
+        now = None
+        rows = {}
+        for (st, v), items in cells.items():
+            if st == staff:
+                for x in items:
+                    for n in x["chord"] or ():
+                        rows.setdefault(x["s"], []).append((n, x["first"], v))
+        for s in sorted(rows):
+            if s // bar != now:
+                state = {}
+                now = s // bar
+            places = {}
+            for n, first, v in rows[s]:
+                step, alter, octave = names[n["i"], n["j"]]
+                places.setdefault((step, octave), set()).add(alter)
+            for n, first, v in rows[s]:
+                step, alter, octave = names[n["i"], n["j"]]
+                place = (step, octave)
+                k = STEPS.index(step)
+                usual = 1 if k < key else -1 if k >= 7 + key else 0
+                if first and (
+                    len(places[place]) > 1 or alter != state.get(place, usual)
+                ):
+                    out[s, n["i"], n["j"]] = SIGNS[alter]
+            for place, alters in places.items():
+                if any(
+                    first
+                    and names[n["i"], n["j"]][0] == place[0]
+                    and names[n["i"], n["j"]][2] == place[1]
+                    for n, first, v in rows[s]
+                ):
+                    state[place] = max(alters) if len(alters) == 1 else None
+    return out
+
+
 def pieces(a, b, bar, triple):
     # Split a span into printable values: never over a bar line, and showing the beat.
     out = []
@@ -279,6 +358,8 @@ def musicxml(title, seq, tempo):
                         )
                     )
             cells[staff, v] = items
+    names = spelling(notes, key, bar)
+    marks = signs(cells, names, key, bar)
     xml = [
         '<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><work><work-title>'
         + escape(title)
@@ -374,7 +455,8 @@ def musicxml(title, seq, tempo):
                     continue
                 up = (v == 1) if staff == 2 else (v == 2)
                 for c, n in enumerate(sorted(x["chord"], key=lambda y: y["n"])):
-                    step, alter, octave = spell(n["n"], key)
+                    step, alter, octave = names[n["i"], n["j"]]
+                    sign = marks.get((x["s"], n["i"], n["j"]))
                     name = f"n{len(ids)}"
                     ids[name] = (n["i"], n["j"], (x["s"] - n["s"]) / Q, x["d"] / Q)
                     xml.append(
@@ -385,7 +467,9 @@ def musicxml(title, seq, tempo):
                         + f"<octave>{octave}</octave></pitch><duration>{x['d']}</duration>"
                         + ("" if x["first"] else '<tie type="stop"/>')
                         + ("" if x["last"] else '<tie type="start"/>')
-                        + f"<voice>{voice}</voice>{tail}{mod}"
+                        + f"<voice>{voice}</voice>{tail}"
+                        + (f"<accidental>{sign}</accidental>" if sign else "")
+                        + f"{mod}"
                         + (f"<stem>{'up' if up else 'down'}</stem>" if double else "")
                         + f"<staff>{staff}</staff>"
                         + ("" if c else beams.get(q, ""))
@@ -677,15 +761,23 @@ def main(source, folder):
     }
     d = json.loads(Path(source).read_text(encoding="utf-8"))
     folder = Path(folder)
-    xml, ids = musicxml(d["title"], d["seq"], d["tempo"])
-    (folder / "score.musicxml").write_text(xml, encoding="utf-8")
-    tk = toolkit()
-    if not tk.loadData(xml):
-        raise ValueError("The engraver could not read the score")
+    # Either notes to write down, or finished MusicXML with the place of every note id.
+    if "xml" in d:
+        books = d["xml"]
+        ids = d["ids"]
+    else:
+        xml, ids = musicxml(d["title"], d["seq"], d["tempo"])
+        books = [xml]
+        (folder / "score.musicxml").write_text(xml, encoding="utf-8")
     pdf = pymupdf.open()
     marks = {}
-    for p in range(1, tk.getPageCount() + 1):
-        svg = tk.renderToSVG(p)
+    sheets = []
+    for xml in books:
+        tk = toolkit()
+        if not tk.loadData(xml):
+            raise ValueError("The engraver could not read the score")
+        sheets += [tk.renderToSVG(q) for q in range(1, tk.getPageCount() + 1)]
+    for p, svg in enumerate(sheets, 1):
         for name, point in heads(svg).items():
             if name in ids:
                 i, j, t, length = ids[name]
@@ -735,7 +827,10 @@ def main(source, folder):
             # Verovio's own page number; ours is at the foot.
             if (
                 p > 1
-                and any(ord(c) > 127 for *_, t in run for c in t)
+                and re.fullmatch(
+                    r"[^\x00-\x7f]+\s*\d+\s*[^\x00-\x7f]+",
+                    "".join(t for *_, t in run).strip(),
+                )
                 and "=" not in "".join(t for *_, t in run)
             ):
                 continue
@@ -771,7 +866,11 @@ def main(source, folder):
         v.sort(key=lambda m: m[0])
     (folder / "marks.json").write_text(
         json.dumps(
-            dict(marks=marks, pages=len(pdf), notes=len({v[:2] for v in ids.values()}))
+            dict(
+                marks=marks,
+                pages=len(pdf),
+                notes=len({tuple(v[:2]) for v in ids.values()}),
+            )
         )
     )
 

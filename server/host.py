@@ -1,11 +1,23 @@
 import ssl, time, secrets, hmac, threading, subprocess, os, json, ipaddress, hashlib
 from pathlib import Path
+from urllib.parse import unquote
 from http.cookies import SimpleCookie
 from http.server import ThreadingHTTPServer
 import platform
-from studio import Server, ROOT, WEB, convert, lock, AUDIVERIS, JOB, HISTORY, CACHE
+from studio import (
+    Server,
+    ROOT,
+    WEB,
+    convert,
+    scanned,
+    lock,
+    AUDIVERIS,
+    JOB,
+    HISTORY,
+    CACHE,
+)
 from hear import hear, rewrite, Trouble
-from sheet import live, engrave
+from sheet import live, engrave, another
 from coach import coach, status, local, LAST
 
 STARTED = time.time()
@@ -15,6 +27,7 @@ COUNTS = {
     "live": 0,
     "engrave": 0,
     "rewrite": 0,
+    "transpose": 0,
     "coach": 0,
     "stats": 0,
 }
@@ -238,13 +251,14 @@ class App(Server):
             "/live",
             "/engrave",
             "/rewrite",
+            "/transpose",
         ]:
             return self.send_error(404)
         if (
-            self.path == "/read"
+            self.path == "/transpose"
+            or self.path == "/read"
             and self.headers.get("Content-Type", "") == "application/pdf"
-            and not AUDIVERIS.is_file()
-        ):
+        ) and not AUDIVERIS.is_file():
             return self.send_error(503)
         try:
             n = int(self.headers.get("Content-Length", 0))
@@ -252,6 +266,7 @@ class App(Server):
             return self.send_error(400)
         limits = {
             "/read": 50000000,
+            "/transpose": 50000000,
             "/listen": 100000000,
             "/live": 8000000,
             "/engrave": 20000000,
@@ -281,9 +296,22 @@ class App(Server):
                         data if len(data) > 1 else b"",
                     )
             elif self.path == "/rewrite":
-                answer = rewrite(data.decode("ascii"))
+                ask = json.loads(data)
+                answer = rewrite(
+                    str(ask["id"]), bool(ask.get("easy")), int(ask.get("shift", 0))
+                )
             elif self.path == "/engrave":
                 answer = engrave(json.loads(data))
+            elif self.path == "/transpose":
+                if not data.startswith(b"%PDF"):
+                    raise ValueError()
+                with lock:
+                    books = scanned(data)
+                answer = another(
+                    books,
+                    int(self.headers.get("X-Shift", 0)),
+                    unquote(self.headers.get("X-Title", "")) or "Untitled",
+                )
             else:
                 with lock:
                     answer = convert(data, self.headers.get("X-Fresh") == "1")

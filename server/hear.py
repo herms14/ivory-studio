@@ -103,15 +103,25 @@ def raw(data):
     return result, False
 
 
-def rewrite(name):
-    # Writes an earlier recording again from the notes heard then. Returns {} if they are gone.
+def rewrite(name, easy=False, shift=0):
+    # Writes an earlier recording again from the notes heard then, if asked as an easier arrangement or
+    # in another key. Returns {} if the notes are gone.
+    if not -6 <= shift <= 6:
+        raise ValueError()
     if len(name) != 64 or any(c not in "0123456789abcdef" for c in name):
         raise ValueError()
     try:
         heard = json.loads((HEARD / (name + ".json")).read_text(encoding="utf-8"))
     except OSError:
         return {}
-    return notate(heard["notes"], heard["beats"], heard["downs"], whole=True)
+    return notate(
+        heard["notes"],
+        heard["beats"],
+        heard["downs"],
+        whole=True,
+        easy=easy,
+        shift=shift,
+    )
 
 
 def hear(data):

@@ -1,5 +1,5 @@
 // Matches READER in studio.py; PDFs read by an older reader are read again when opened.
-const READER = 4;
+const READER = 5;
 let requestId = 0;
 // rec is the library record that receives the notes, even if another score is opened meanwhile.
 async function transcribe(data, rec, fresh = false) {
@@ -84,6 +84,10 @@ async function recognize(fresh = false) {
     )
   )
     return;
+  if (rec.original) {
+    await transposePdf(rec, 0);
+    openSheet(rec);
+  }
   let bytes = await storage("readonly", (s) => s.get(rec.id));
   if (bytes) await transcribe(bytes, rec, fresh);
 }

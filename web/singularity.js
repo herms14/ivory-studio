@@ -107,7 +107,8 @@ function flowPiece() {
   $("flowPdf").textContent =
     heardRec()?.kind === "pdf" ? "Save sheet music (PDF)" : "Make sheet music";
   $("readScore").hidden = !!sheet?.take;
-  $("sheetPdf").hidden = !sheet?.take;
+  $("sheetPdf").hidden = !sheet?.take && !sheet?.shift;
+  keyMenu();
   $("flowPanel").hidden = !seq.length;
   drawRibbon();
   if (!$("pdf").hidden) paint();

@@ -1,6 +1,7 @@
 import zipfile, re
 from fractions import Fraction as F
 import xml.etree.ElementTree as ET
+from ottava import lines, mend
 
 
 def positions(book):
@@ -128,17 +129,25 @@ def align(onsets, count, bars, window=40):
     return [bars[pairs[i]] if i in pairs else (None, {}) for i in range(n)], used
 
 
-def readbook(path, score):
-    bars = positions(next(path.rglob("*.omr")))
-    result = dict(seq=[], tempo=None, empty=[])
-    for f in sorted(
+def movements(path):
+    return sorted(
         path.rglob("*.mxl"),
         key=lambda x: int((re.findall(r"mvt(\d+)", x.name) or ["0"])[0]),
-    ):
+    )
+
+
+def readbook(path, score):
+    book = next(path.rglob("*.omr"))
+    bars = positions(book)
+    octaves = lines(book)
+    result = dict(seq=[], tempo=None, empty=[], books=[])
+    for f in movements(path):
         data = f.read_bytes()
         onsets = {}
         count = score(data, (), onsets)["count"]
         matched, used = align(onsets, count, bars)
+        data = mend(data, octaves, score, matched)
+        result["books"].append(data)
         data = score(data, matched)
         bars = bars[used:]
         result["seq"].extend(data["seq"])

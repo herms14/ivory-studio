@@ -43,7 +43,16 @@ addEventListener("keydown", (e) => {
     $("menuBtn").focus();
   } else if (uiOpen && !playing) uiPanel();
 });
+// On a phone the key moves from the bar at the foot into Setup.
+const uiPhone = matchMedia("(max-width:900px)");
+function uiKey() {
+  uiPhone.matches
+    ? $("flowPart").parentElement.before($("keyBox"))
+    : $("tempo").after($("keyBox"));
+}
+uiPhone.onchange = uiKey;
 addEventListener("DOMContentLoaded", () => {
+  uiKey();
   $("menu").addEventListener("click", (e) => {
     if (e.target.closest("button")) uiMenu(false);
   });

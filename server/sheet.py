@@ -1,7 +1,8 @@
 # Sheet music on the server side: the live listener for a recording in progress, and the finished PDF.
 import base64, json, struct, subprocess, tempfile, threading, time
 from pathlib import Path
-from studio import ROOT
+from studio import ROOT, score
+from transpose import transpose
 from hear import PYTHON, Trouble
 
 
@@ -116,16 +117,22 @@ live = Live()
 
 
 def engrave(data):
-    score = dict(
+    piece = dict(
         title=str(data.get("title") or "Untitled")[:80],
         seq=data["seq"],
         tempo=int(data["tempo"]),
     )
-    if not 0 < len(score["seq"]) <= 20000:
+    if not 0 < len(piece["seq"]) <= 20000:
         raise ValueError()
+    return draw(piece)
+
+
+def draw(piece):
+    if not PYTHON.exists():
+        raise Trouble("The music engraver is not installed on this PC.")
     with tempfile.TemporaryDirectory(prefix="ivory-") as tmp:
         tmp = Path(tmp)
-        (tmp / "in.json").write_text(json.dumps(score), encoding="utf-8")
+        (tmp / "in.json").write_text(json.dumps(piece), encoding="utf-8")
         done = subprocess.run(
             [str(PYTHON), str(ROOT / "engrave.py"), str(tmp / "in.json"), str(tmp)],
             capture_output=True,
@@ -145,3 +152,21 @@ def engrave(data):
             marks=marks["marks"],
             pages=marks["pages"],
         )
+
+
+def another(books, shift, title):
+    # A scanned score in another key: the page, its notes, and where each note is on the page.
+    if not (-6 <= shift <= 6 and shift):
+        raise ValueError()
+    xml = [transpose(b, shift, title, "m" + str(i) + "n") for i, b in enumerate(books)]
+    seq = []
+    ids = {}
+    for x in xml:
+        seq += score(x.encode())["seq"]
+    for i, e in enumerate(seq):
+        for j, n in enumerate(e["notes"]):
+            for name, t, length in n.pop("ids", []):
+                ids[name] = [i, j, t, length]
+    if any(not 21 <= n["n"] <= 108 for e in seq for n in e["notes"]):
+        raise Trouble("That key goes beyond the ends of the piano. Try a closer one.")
+    return dict(draw(dict(title=title[:80], xml=xml, ids=ids)), seq=seq)

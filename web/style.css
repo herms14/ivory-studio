@@ -196,6 +196,7 @@ option {
   color: var(--ink);
 }
 input[type="number"],
+input[type="text"],
 input:not([type]),
 textarea {
   min-height: 40px;
@@ -680,6 +681,25 @@ main:has(#pdf:not([hidden])) #keys {
   font-size: 14px;
   margin-left: 8px;
 }
+#keyBox {
+  color: var(--dim);
+  font-size: 14px;
+  margin-left: 8px;
+}
+#keyBox[hidden] {
+  display: none;
+}
+#keyPick {
+  width: 126px;
+  margin-left: 8px;
+  color: var(--ink);
+}
+#side #keyBox {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 14px;
+}
 #bpm {
   width: 70px;
   text-align: center;
@@ -1000,6 +1020,20 @@ dialog p {
   font-weight: 600;
   color: var(--ink);
   overflow-wrap: anywhere;
+}
+#titleBox {
+  width: 460px;
+}
+#titleBox .field {
+  margin-top: 16px;
+}
+#titleBox .fine {
+  margin-top: 10px;
+}
+#titleField {
+  color: var(--ink);
+  font-size: 16px;
+  min-height: 46px;
 }
 #guide {
   width: 680px;

@@ -193,6 +193,10 @@ def score(data, bars=(), onsets=None):
                         + a.findtext("type", "note"),
                     )
                     e["notes"].append(note)
+                if a.get("id"):
+                    note.setdefault("ids", []).append(
+                        [a.get("id"), round(note["length"] - float(d), 6), float(d)]
+                    )
                 if onsets is not None:
                     onsets.setdefault(j, set()).add(last - base)
                 loc = locate(bars, j, last - base, key[1])
@@ -235,7 +239,26 @@ LINE = re.compile(r"(INFO|WARN|ERROR)\s+\[music(?:#(\d+))?\]\s+(\w+)\s+\d+\s*\|\
 # At the default 300 DPI Audiveris misses most whole notes in MuseScore engravings.
 DPI = 400
 # Raise when reading changes so saved scores are read again.
-READER = 4
+READER = 5
+
+
+# The scanned score itself is kept beside the notes, so it can be printed again in another key.
+def bookfile(data):
+    return CACHE / (hashlib.sha256(data).hexdigest() + ".v" + str(READER) + ".zip")
+
+
+def keepbooks(data, books):
+    with zipfile.ZipFile(bookfile(data), "w") as z:
+        for i, b in enumerate(books):
+            z.writestr(f"{i:03d}.musicxml", b)
+
+
+def scanned(data):
+    # Scores read before this was kept are read once more.
+    if not bookfile(data).exists():
+        convert(data, True)
+    with zipfile.ZipFile(bookfile(data)) as z:
+        return [z.read(n) for n in sorted(z.namelist())]
 
 
 def audiveris(pdf, out, sheets=()):
@@ -415,6 +438,7 @@ def convert(data, fresh=False):
                     + ("page " + ", ".join(map(str, failed)) if failed else "this PDF")
                 )
             result = readbook(out, score)
+            books = result.pop("books")
             result["stats"] = dict(
                 engine="Audiveris",
                 pages=pages,
@@ -436,6 +460,7 @@ def convert(data, fresh=False):
     try:
         CACHE.mkdir(exist_ok=True)
         saved.write_text(json.dumps(result), encoding="utf-8")
+        keepbooks(data, books)
     except OSError:
         pass
     return result

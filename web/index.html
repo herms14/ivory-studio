@@ -336,6 +336,44 @@
     </div>
     <div id="libraryList"></div>
   </dialog>
+  <dialog id="titleBox" aria-labelledby="titleTitle">
+    <form id="titleForm" method="dialog">
+      <h2 id="titleTitle">Save sheet music</h2>
+      <label class="field"
+        >Title<input
+          type="text"
+          id="titleField"
+          maxlength="80"
+          autocomplete="off"
+      /></label>
+      <p class="fine">
+        Printed at the top of the first page, and used for the file name and in
+        your Library.
+      </p>
+      <div id="sheetHow">
+        <label class="field"
+          >Arrangement<select id="sheetEasy">
+            <option value="">As played, every note</option>
+            <option value="1">Easier: the tune and a simple left hand</option>
+          </select></label
+        ><label class="field">Key<select id="sheetKey"></select></label>
+        <p class="fine">
+          You can switch back at any time. The recording is kept.
+        </p>
+      </div>
+      <div class="row end">
+        <button type="button" id="titleCancel">Cancel</button
+        ><button
+          type="button"
+          onclick="$('titleForm').requestSubmit($('sheetUpdate'))"
+        >
+          Update sheet</button
+        ><button class="solid" value="save" data-icon="download">
+          Save PDF</button
+        ><button id="sheetUpdate" value="update" hidden></button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="guide" aria-labelledby="guideTitle">
     <div class="row">
       <h2 id="guideTitle">Practice guide</h2>
@@ -382,6 +420,21 @@
       </p>
     </details>
     <details>
+      <summary>Change the key</summary>
+      <p>
+        The <b>Key</b> menu beside the tempo (in Setup on a phone) moves the
+        open piece up or down. Notes, keys, band and sheet music follow, and the
+        entry without a number brings the original back. Recordings and PDFs
+        need the PC; the first change of a PDF can take a few minutes while it
+        is read once more.
+      </p>
+      <p>
+        A transposed PDF is printed again from what was read. Chord names,
+        dynamics, accents and most text are left out. <b>Save PDF</b> above the
+        page downloads it, and your original file is kept.
+      </p>
+    </details>
+    <details>
       <summary>Full screen</summary>
       <p>
         Full screen shows only the music. Tap the right or left edge or swipe to
@@ -418,9 +471,12 @@
         written version; <b>Play the original</b> in Setup repeats the
         recording's own timing and touch. Clean recordings of one piano work
         best, and a file is more accurate than the microphone. Check the bars
-        and rhythm, which are harder to hear than the notes. To sound everything
-        on your own piano, connect it by USB and pick it under Piano sound in
-        Setup.
+        and rhythm, which are harder to hear than the notes.
+        <b>Save PDF</b> lets you change the title and key first, or write an
+        easier arrangement with the tune and a simple left hand. Sheet music you
+        own may be a different arrangement or key from the recording. To sound
+        everything on your own piano, connect it by USB and pick it under Piano
+        sound in Setup.
       </p>
     </details>
     <details>
@@ -946,7 +1002,13 @@
         value="72"
         aria-label="Tempo in beats per minute"
       />BPM</label
-    >
+    ><label id="keyBox" title="Change the key to transpose this piece"
+      >Key<select
+        id="keyPick"
+        aria-label="Key. Choose another to transpose this piece"
+        onchange="transposeTo(+this.value)"
+      ></select
+    ></label>
   </div>
   <div class="tabs" role="group" aria-label="Tools">
     <button data-tab="follow" data-icon="tune" onclick="uiPanel('follow')">
@@ -978,5 +1040,6 @@
 <script src="singularity.js"></script>
 <script src="listen.js"></script>
 <script src="geek.js"></script>
+<script src="transpose.js"></script>
 <script src="ui.js"></script>
 <script src="main.js"></script>

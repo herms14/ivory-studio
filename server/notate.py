@@ -304,7 +304,7 @@ def again(notes):
     return len(notes)
 
 
-VERSION = 3  # raise when the writing improves; saved recordings are then written again
+VERSION = 4  # raise when the writing improves; saved recordings are then written again
 PRIOR = {1: 0, 2: 0.012, 4: 0.035, 3: 0.05}
 
 
@@ -618,7 +618,25 @@ def fifths(notes):
     return (major * 7 + 5) % 12 - 5
 
 
-def notate(notes, beats, downs, hold=None, whole=False):
+def easier(rows, size, phase):
+    # A plainer arrangement of what was played: the tune alone in the right hand, and a left hand that
+    # moves in eighths or slower, with the outer two notes of its chords on strong beats and the bass
+    # elsewhere. It only leaves notes out; nothing is added.
+    out = []
+    for q, ns, s in rows:
+        right = [x for x in ns if x[2] >= s][-1:]
+        left = [x for x in ns if x[2] < s]
+        b = (q - phase) % size
+        if abs(q * 2 - round(q * 2)) > 0.01:
+            left = []
+        elif len(left) > 1:
+            left = [left[0]] if b % 2 else [left[0], left[-1]]
+        if left or right:
+            out.append((q, left + right, s))
+    return out
+
+
+def notate(notes, beats, downs, hold=None, whole=False, easy=False, shift=0):
     # hold=(beat length, bar size) keeps an earlier reading while more music arrives.
     pulse, bars = hold or (None, None)
     notes = tidy(notes)
@@ -685,6 +703,23 @@ def notate(notes, beats, downs, hold=None, whole=False):
                 seen[x[2]] = x
         clean.append((q, sorted(seen.values(), key=lambda x: x[2]), s))
     clean = quiet(clean, size, phase)
+    if easy:
+        clean = easier(clean, size, phase)
+    if shift:
+        # Another key: every note moves together, so hands and rhythm stay as they are.
+        clean = [
+            (
+                q,
+                [
+                    [x[0], x[1], x[2] + shift, x[3]]
+                    for x in ns
+                    if 21 <= x[2] + shift <= 108
+                ],
+                s + shift,
+            )
+            for q, ns, s in clean
+        ]
+        clean = [c for c in clean if c[1]]
     nextOn = [{}, {}]
     ends = [None] * len(clean)
     for i in range(len(clean) - 1, -1, -1):
@@ -694,7 +729,7 @@ def notate(notes, beats, downs, hold=None, whole=False):
             if any((x[2] >= s) == bool(h) for x in ns):
                 nextOn[h] = {"q": q}
     start = clean[0][0]
-    key = fifths(notes)
+    key = fifths([[x[0], x[1], x[2] + shift, x[3]] for x in notes])
     bar0 = start - ((start - phase) % size)
     seq = []
     for i, (q, ns, s) in enumerate(clean):
@@ -762,6 +797,12 @@ def notate(notes, beats, downs, hold=None, whole=False):
         tempo=round(60 / statistics.median(gaps)),
         meter=f"{size}/4",
         take=[
-            [round(x[0] - t0, 3), x[2], int(x[3]), round(x[1] - x[0], 3)] for x in notes
+            [
+                round(x[0] - t0, 3),
+                min(108, max(21, x[2] + shift)),
+                int(x[3]),
+                round(x[1] - x[0], 3),
+            ]
+            for x in notes
         ],
     )
